@@ -1458,7 +1458,18 @@ impl App {
             TradeState::Loading => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(theme::dim("Suche auf dem Trade-Markt…"));
+                    match crate::ratelimit::waiting_secs() {
+                        Some(s) => {
+                            ui.label(RichText::new(format!("Trade-Limit: warte {s} s …")).color(GOLD)).on_hover_text(
+                                "Die offizielle Trade-Seite erlaubt nur wenige Suchen pro Minute (pro IP, zählt auch deinen Browser mit). \
+                                 Die App wartet kurz, statt sich bis zu 30 Minuten sperren zu lassen.",
+                            );
+                            ui.ctx().request_repaint_after(Duration::from_millis(250));
+                        }
+                        None => {
+                            ui.label(theme::dim("Suche auf dem Trade-Markt…"));
+                        }
+                    }
                 });
             }
             TradeState::Error(e) => {
@@ -1732,7 +1743,12 @@ impl App {
                             match self.ritual_asks.get(&best.name) {
                                 Some(None) => {
                                     ui.add(egui::Spinner::new().size(10.0));
-                                    ui.label(theme::dim("Suche Angebote…").small());
+                                    let text = match crate::ratelimit::waiting_secs() {
+                                        Some(s) => format!("Suche Angebote… (Trade-Limit, {s} s)"),
+                                        None => "Suche Angebote…".to_string(),
+                                    };
+                                    ui.label(theme::dim(text).small());
+                                    ui.ctx().request_repaint_after(Duration::from_millis(500));
                                 }
                                 Some(Some(Ok(ask))) => match &ask.common {
                                     Some((amount, cur, count, considered)) => {

@@ -2,15 +2,15 @@
 
 use crate::economy::EconomyData;
 use crate::http;
+use crate::ratelimit::{self, Pool, Priority};
 use crate::item::{self, Item, Rarity};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const API: &str = "https://www.pathofexile.com/api/trade2";
-const MIN_SEARCH_INTERVAL: Duration = Duration::from_millis(2100);
 
 pub const DEFAULT_MARGIN: f32 = 0.9;
 
@@ -247,17 +247,6 @@ pub fn build_filters(it: &Item, margin: f32) -> Vec<StatFilter> {
 
 // ------------------------------------------------------------------ search
 
-fn throttle() {
-    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap();
-    if let Some(t) = *last {
-        let el = t.elapsed();
-        if el < MIN_SEARCH_INTERVAL {
-            std::thread::sleep(MIN_SEARCH_INTERVAL - el);
-        }
-    }
-    *last = Some(Instant::now());
-}
 
 /// Trade site link for a finished API search.
 pub fn trade_url(league: &str, search_id: &str) -> String {
@@ -287,8 +276,12 @@ fn base64url(data: &[u8]) -> String {
 }
 
 pub fn search(league: &str, query: Value, eco: Option<&EconomyData>) -> Result<TradeResult, String> {
+    search_prio(league, query, eco, Priority::High)
+}
+
+pub fn search_prio(league: &str, query: Value, eco: Option<&EconomyData>, prio: Priority) -> Result<TradeResult, String> {
     let body = json!({ "query": query, "sort": { "price": "asc" } });
-    search_body(league, body, eco)
+    search_body(league, body, eco, prio)
 }
 
 /// The trade query for an item with the selected filters.
@@ -406,16 +399,29 @@ pub fn category_for(class: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-fn search_body(league: &str, body: Value, eco: Option<&EconomyData>) -> Result<TradeResult, String> {
-    throttle();
+/// One trade API request under the rate limiter: waits if needed, reads the limit headers.
+fn limited(pool: Pool, prio: Priority, req: impl FnOnce() -> Result<ureq::Response, ureq::Error>) -> Result<Value, String> {
+    // the user's own price check waits a little at most; background lookups are patient
+    let max_wait = if prio == Priority::High { Duration::from_secs(20) } else { Duration::from_secs(180) };
+    ratelimit::acquire(pool, prio, max_wait)?;
+    match req() {
+        Ok(r) => {
+            ratelimit::record(pool, r.header("X-Rate-Limit-Ip"), r.header("X-Rate-Limit-Ip-State"));
+            r.into_json().map_err(|e| e.to_string())
+        }
+        Err(ureq::Error::Status(429, r)) => {
+            let secs = r.header("Retry-After").and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(60);
+            ratelimit::record(pool, r.header("X-Rate-Limit-Ip"), r.header("X-Rate-Limit-Ip-State"));
+            ratelimit::blocked(pool, secs);
+            Err(format!("Trade-Seite hat zu viele Anfragen gemeldet – gesperrt für {secs} s"))
+        }
+        Err(e) => Err(http::err_text(e)),
+    }
+}
+
+fn search_body(league: &str, body: Value, eco: Option<&EconomyData>, prio: Priority) -> Result<TradeResult, String> {
     let url = format!("{API}/search/poe2/{}", http::url_encode(league));
-    let resp: Value = http::agent()
-        .post(&url)
-        .set("Accept", "application/json")
-        .send_json(body)
-        .map_err(http::err_text)?
-        .into_json()
-        .map_err(|e| e.to_string())?;
+    let resp = limited(Pool::Search, prio, || http::agent().post(&url).set("Accept", "application/json").send_json(body))?;
 
     let search_id = resp["id"].as_str().unwrap_or_default().to_string();
     let total = resp["total"].as_u64().unwrap_or(0) as u32;
@@ -428,7 +434,7 @@ fn search_body(league: &str, body: Value, eco: Option<&EconomyData>) -> Result<T
     let mut icon = None;
     for chunk in ids.chunks(10) {
         let url = format!("{API}/fetch/{}?query={search_id}&realm=poe2", chunk.join(","));
-        let fetched: Value = http::get_json(&url)?;
+        let fetched = limited(Pool::Fetch, prio, || http::agent().get(&url).set("Accept", "application/json").call())?;
         for r in fetched["result"].as_array().into_iter().flatten() {
             let l = &r["listing"];
             if icon.is_none() {
@@ -508,7 +514,7 @@ pub fn unique_ask(league: &str, name: &str, base: &str) -> Result<Ask, String> {
     if !base.is_empty() {
         q["type"] = json!(base);
     }
-    let r = search(league, q, None)?;
+    let r = search_prio(league, q, None, Priority::Low)?;
     Ok(Ask {
         common: common_ask(&r.listings),
         cheapest: r.listings.first().map(|l| (l.amount, l.currency.clone())),

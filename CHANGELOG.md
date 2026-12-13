@@ -16,6 +16,11 @@ Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was i
 ### Price Checker
 - Korrigiert: Bei Uniques wird der poe.ninja-Preis der passenden Basis-Variante verwendet
 
+### Trade-Limit im Blick
+- Die App liest die Limits der offiziellen Trade-Seite bei jeder Antwort mit (z. B. 5 Suchen pro 10 s, 15 pro Minute, 30 pro 5 Minuten – pro IP, dein Browser zählt mit)
+- Kurz vor einem Limit wartet sie ein paar Sekunden („Trade-Limit: warte 6 s …“), statt sich bis zu 30 Minuten sperren zu lassen
+- Dein Price Check hat Vorrang: Hintergrund-Abfragen (Ritual) halten eine Reserve frei und lassen ihn vor
+
 ## 0.1.5 – 2026-12-13
 
 ### Verbessert

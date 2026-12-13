@@ -12,6 +12,7 @@ mod icons;
 mod item;
 mod logger;
 mod ocr;
+mod ratelimit;
 mod ritual;
 mod runes;
 mod settings;
