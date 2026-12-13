@@ -3,6 +3,14 @@
 Neueste Version oben. Der Abschnitt einer Version wird beim Release automatisch zur
 Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was ist neu“.
 
+## 0.1.4 – 2026-12-13
+
+### Hotkeys einfacher ändern
+- In den Einstellungen bei einem Hotkey auf „Ändern“ klicken und einfach die gewünschte Tastenkombination drücken, statt sie einzutippen
+- Während der Aufnahme siehst du live, welche Zusatztasten (Ctrl, Shift, Alt) du hältst; Esc bricht ab
+- Doppelt belegte oder ungeeignete Tasten (z. B. Ctrl+C oder ein einzelner Buchstabe) werden sofort gemeldet und nicht übernommen
+- „×“ schaltet einen Hotkey aus
+- Mehr Tasten möglich: Ziffernblock-Rechentasten, Druck, die „<“-Taste und Sonderzeichen-Tasten mit der Beschriftung deiner Tastatur (z. B. Ö)
 ## 0.1.3 – 2026-12-13
 
 ### Neu: Economy

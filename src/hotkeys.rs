@@ -5,9 +5,9 @@
 //! The hook callback does nothing but a few integer comparisons and a channel send,
 //! so it adds no measurable input latency.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -62,6 +62,13 @@ const KEY_NAMES: &[(&str, u32)] = &[
     ("/", 0xBF),
     ("Pause", 0x13),
     ("ScrollLock", 0x91),
+    ("PrintScreen", 0x2C),
+    ("NumMul", 0x6A),
+    ("NumAdd", 0x6B),
+    ("NumSub", 0x6D),
+    ("NumDec", 0x6E),
+    ("NumDiv", 0x6F),
+    ("<", 0xE2),
 ];
 
 impl Hotkey {
@@ -83,13 +90,35 @@ impl Hotkey {
                 _ => return Err(format!("Unbekannter Modifier \"{part}\"")),
             }
         }
+        hk.validate()?;
+        Ok(hk)
+    }
+
+    /// Rules for keys that would get in the way of normal typing / the game.
+    pub fn validate(&self) -> Result<(), String> {
+        let hk = self;
         if !hk.ctrl && !hk.alt && is_plain_typing_key(hk.vk) {
             return Err("Buchstaben/Zahlen brauchen Ctrl oder Alt".into());
         }
         if hk.ctrl && !hk.alt && !hk.shift && hk.vk == 0x43 {
             return Err("Ctrl+C wird vom Spiel zum Kopieren benötigt".into());
         }
-        Ok(hk)
+        if hk.ctrl && hk.alt && !hk.shift && hk.vk == 0x43 {
+            return Err("Ctrl+Alt+C wird für die erweiterte Item-Beschreibung benötigt".into());
+        }
+        Ok(())
+    }
+
+    /// Like `display`, but with the key caps of the user's keyboard layout (e.g. "Ö" instead of "`").
+    pub fn label(&self) -> String {
+        let full = self.display();
+        match local_key_name(self.vk) {
+            Some(local) => {
+                let base = key_name(self.vk);
+                format!("{}{}", &full[..full.len() - base.len()], local)
+            }
+            None => full,
+        }
     }
 
     pub fn display(&self) -> String {
@@ -130,7 +159,76 @@ fn key_from_name(name: &str) -> Option<u32> {
             return Some(c as u32);
         }
     }
+    if let Some(hex) = upper.strip_prefix("VK0X") {
+        return u32::from_str_radix(hex, 16).ok().filter(|v| *v > 0 && *v < 256);
+    }
     KEY_NAMES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, vk)| *vk)
+}
+
+/// Name of punctuation keys as printed on the user's keyboard (layout dependent).
+fn local_key_name(vk: u32) -> Option<String> {
+    if !(0xBA..=0xE2).contains(&vk) {
+        return None;
+    }
+    unsafe {
+        let scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+        if scan == 0 {
+            return None;
+        }
+        let mut buf = [0u16; 32];
+        let n = GetKeyNameTextW((scan << 16) as i32, &mut buf);
+        let s = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        (!s.trim().is_empty()).then(|| s.trim().to_uppercase())
+    }
+}
+
+fn is_modifier(vk: u32) -> bool {
+    matches!(vk, 0x10 | 0x11 | 0x12 | 0xA0..=0xA5 | 0x5B | 0x5C)
+}
+
+fn held(k: VIRTUAL_KEY) -> bool {
+    unsafe { (GetAsyncKeyState(k.0 as i32) as u16 & 0x8000) != 0 }
+}
+
+/// Currently held modifiers (ctrl, shift, alt), for the live preview while recording.
+pub fn held_modifiers() -> (bool, bool, bool) {
+    (held(VK_CONTROL), held(VK_SHIFT), held(VK_MENU))
+}
+
+// ---- recording a new hotkey ("press the keys you want") ---------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recorded {
+    Key(Hotkey),
+    Cancelled,
+}
+
+/// Starts listening: the next key press (with held modifiers) is captured and not passed on.
+pub fn start_recording() {
+    if let Some(st) = STATE.get() {
+        *st.recorded.lock().unwrap() = None;
+        st.record_until.store(now_ms() + RECORD_TIMEOUT_MS, Ordering::Relaxed);
+        st.recording.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn cancel_recording() {
+    if let Some(st) = STATE.get() {
+        st.recording.store(false, Ordering::Relaxed);
+        *st.recorded.lock().unwrap() = None;
+    }
+}
+
+pub const RECORD_TIMEOUT_MS: u64 = 15_000;
+
+fn now_ms() -> u64 {
+    static EPOCH: OnceLock<std::time::Instant> = OnceLock::new();
+    EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+/// The captured key, once (afterwards recording is over).
+pub fn take_recorded() -> Option<Recorded> {
+    STATE.get().and_then(|st| st.recorded.lock().unwrap().take())
 }
 
 pub fn key_name(vk: u32) -> String {
@@ -155,6 +253,10 @@ struct HookState {
     swallowed: [AtomicBool; 256],
     only_in_game: AtomicBool,
     overlay_open: AtomicBool,
+    recording: AtomicBool,
+    /// now_ms() after which recording silently ends (e.g. window closed meanwhile)
+    record_until: AtomicU64,
+    recorded: Mutex<Option<Recorded>>,
 }
 
 static STATE: OnceLock<HookState> = OnceLock::new();
@@ -167,6 +269,9 @@ pub fn start(tx: Sender<Action>) {
         swallowed: std::array::from_fn(|_| AtomicBool::new(false)),
         only_in_game: AtomicBool::new(true),
         overlay_open: AtomicBool::new(false),
+        recording: AtomicBool::new(false),
+        record_until: AtomicU64::new(0),
+        recorded: Mutex::new(None),
     });
     std::thread::Builder::new()
         .name("keyboard-hook".into())
@@ -235,6 +340,27 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                 if is_up && slot.swap(false, Ordering::Relaxed) {
                     return LRESULT(1);
                 }
+                // recording a new hotkey: capture the first non-modifier key, swallow it
+                if is_down
+                    && st.recording.load(Ordering::Relaxed)
+                    && now_ms() > st.record_until.load(Ordering::Relaxed)
+                {
+                    st.recording.store(false, Ordering::Relaxed);
+                }
+                if is_down && st.recording.load(Ordering::Relaxed) && !is_modifier(vk) {
+                    let rec = if vk == VK_ESCAPE_U {
+                        Recorded::Cancelled
+                    } else {
+                        let (ctrl, shift, alt) = held_modifiers();
+                        Recorded::Key(Hotkey { ctrl, shift, alt, vk })
+                    };
+                    if let Ok(mut r) = st.recorded.try_lock() {
+                        *r = Some(rec);
+                    }
+                    st.recording.store(false, Ordering::Relaxed);
+                    slot.store(true, Ordering::Relaxed);
+                    return LRESULT(1);
+                }
                 if is_down {
                     if slot.load(Ordering::Relaxed) {
                         return LRESULT(1); // auto-repeat of a swallowed hotkey
@@ -259,8 +385,7 @@ unsafe fn match_binding(st: &HookState, vk: u32) -> Option<Action> {
     if !bindings.iter().any(|(_, hk)| hk.vk == vk) {
         return None;
     }
-    let held = |k: VIRTUAL_KEY| (GetAsyncKeyState(k.0 as i32) as u16 & 0x8000) != 0;
-    let (ctrl, shift, alt) = (held(VK_CONTROL), held(VK_SHIFT), held(VK_MENU));
+    let (ctrl, shift, alt) = held_modifiers();
     let found = bindings
         .iter()
         .find(|(_, hk)| hk.vk == vk && hk.ctrl == ctrl && hk.shift == shift && hk.alt == alt)?;
@@ -268,4 +393,20 @@ unsafe fn match_binding(st: &HookState, vk: u32) -> Option<Action> {
         return None;
     }
     Some(found.0)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_roundtrip() {
+        for s in ["Ctrl+E", "F5", "Ctrl+Shift+CapsLock", "Alt+Q", "Ctrl+NumAdd", "Shift+F12", "Ctrl+<", "Ctrl+VK0xe5"] {
+            let hk = Hotkey::parse(s).unwrap_or_else(|e| panic!("{s}: {e}"));
+            assert_eq!(Hotkey::parse(&hk.display()).unwrap(), hk, "{s}");
+        }
+        assert!(Hotkey::parse("E").is_err());
+        assert!(Hotkey::parse("Ctrl+C").is_err());
+    }
 }

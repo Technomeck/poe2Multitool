@@ -118,6 +118,10 @@ pub struct App {
     paste_text: String,
     first_frame: bool,
     eco_view: EcoView,
+    /// hotkey row currently waiting for a key press, and its start time
+    hk_record: Option<(usize, Instant)>,
+    /// feedback below the hotkey rows: (row, text, is_error)
+    hk_msg: Option<(usize, String, bool)>,
     /// title-bar move / edge resize in progress
     win_drag: Option<WinDrag>,
     game_running: bool,
@@ -210,6 +214,8 @@ impl App {
             paste_text: String::new(),
             first_frame: true,
             eco_view: EcoView::default(),
+            hk_record: None,
+            hk_msg: None,
             win_drag: None,
             game_running: false,
             last_game_check: Instant::now() - Duration::from_secs(10),
@@ -536,6 +542,10 @@ impl App {
                 ui.add_space(4.0);
                 self.nav_button(ui, Page::Settings, "Einstellungen");
             });
+
+        if self.page != Page::Settings && self.hk_record.take().is_some() {
+            hotkeys::cancel_recording();
+        }
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(egui::Margin::same(18)))
@@ -964,35 +974,22 @@ impl App {
 
         theme::card().show(ui, |ui| {
             ui.label(RichText::new("Hotkeys").color(GOLD));
-            ui.label(theme::dim("Format: z. B. F5, Ctrl+E, Ctrl+Shift+CapsLock, Alt+Q").small());
-            egui::Grid::new("hotkeys").num_columns(3).spacing([20.0, 8.0]).show(ui, |ui| {
-                let h = &mut self.draft.hotkeys;
-                for (label, value) in [
-                    ("Price Check", &mut h.price_check),
-                    ("Ritual Loot", &mut h.ritual_loot),
-                    ("Reveal Mods", &mut h.reveal_mods),
-                    ("Rune Rewards", &mut h.rune_rewards),
-                    ("Instilling", &mut h.instilling),
-                    ("Dashboard", &mut h.dashboard),
-                ] {
-                    ui.label(label);
-                    ui.add(egui::TextEdit::singleline(value).desired_width(180.0));
-                    match Hotkey::parse(value) {
-                        Ok(hk) => ui.label(RichText::new(format!("OK: {}", hk.display())).color(GOOD).small()),
-                        Err(e) if value.trim().is_empty() => ui.label(theme::dim(format!("deaktiviert ({e})")).small()),
-                        Err(e) => ui.label(RichText::new(format!("{e}")).color(BAD).small()),
-                    };
-                    ui.end_row();
+            ui.label(theme::dim("„Ändern“ klicken und die gewünschte Tastenkombination drücken (Esc bricht ab).").small());
+            ui.add_space(4.0);
+            self.hotkey_rows(ui);
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui.button("Standard-Hotkeys").clicked() {
+                    hotkeys::cancel_recording();
+                    self.hk_record = None;
+                    self.draft.hotkeys = Default::default();
+                    self.hk_msg = None;
                 }
             });
-            if ui.button("Standard-Hotkeys").clicked() {
-                self.draft.hotkeys = Default::default();
-            }
             for e in &self.hotkey_errors {
                 ui.label(RichText::new(format!("Achtung: {e}")).color(BAD));
             }
-        });
-        ui.add_space(10.0);
+        });        ui.add_space(10.0);
 
         theme::card().show(ui, |ui| {
             ui.label(RichText::new("Daten").color(GOLD));
@@ -1008,6 +1005,134 @@ impl App {
 
         let ctx = ui.ctx().clone();
         self.apply_settings(&ctx);
+    }
+
+    /// One row per action: name, current keys, "Ändern" (records the next key press), "×" (off).
+    fn hotkey_rows(&mut self, ui: &mut egui::Ui) {
+        const ROWS: [(&str, &str); 6] = [
+            ("Price Check", "Maus über ein Item halten"),
+            ("Ritual Loot", "Favours-Fenster bewerten"),
+            ("Reveal Mods", "Aufgedeckte Mods scannen"),
+            ("Rune Rewards", "Runen-Belohnungen bewerten"),
+            ("Instilling", "Instilling-Rechner"),
+            ("Dashboard", "Dieses Fenster ein/aus"),
+        ];
+        fn slot(h: &mut crate::settings::Hotkeys, i: usize) -> &mut String {
+            match i {
+                0 => &mut h.price_check,
+                1 => &mut h.ritual_loot,
+                2 => &mut h.reveal_mods,
+                3 => &mut h.rune_rewards,
+                4 => &mut h.instilling,
+                _ => &mut h.dashboard,
+            }
+        }
+
+        // a key was captured by the keyboard hook
+        if let Some((row, started)) = self.hk_record {
+            match hotkeys::take_recorded() {
+                Some(hotkeys::Recorded::Cancelled) => {
+                    self.hk_record = None;
+                    self.hk_msg = None;
+                }
+                Some(hotkeys::Recorded::Key(hk)) => {
+                    self.hk_record = None;
+                    let text = hk.display();
+                    let taken = (0..ROWS.len())
+                        .filter(|&j| j != row)
+                        .find(|&j| Hotkey::parse(slot(&mut self.draft.hotkeys, j)).is_ok_and(|o| o == hk));
+                    self.hk_msg = Some(match (hk.validate(), taken) {
+                        (Err(e), _) => (row, format!("{}: {e}", hk.label()), true),
+                        (_, Some(j)) => (row, format!("{} ist schon für {} belegt", hk.label(), ROWS[j].0), true),
+                        _ => {
+                            *slot(&mut self.draft.hotkeys, row) = text;
+                            (row, format!("Gespeichert: {}", hk.label()), false)
+                        }
+                    });
+                }
+                None if started.elapsed().as_millis() as u64 > hotkeys::RECORD_TIMEOUT_MS => {
+                    hotkeys::cancel_recording();
+                    self.hk_record = None;
+                }
+                None => ui.ctx().request_repaint_after(Duration::from_millis(40)),
+            }
+        }
+
+        egui::Grid::new("hotkeys").num_columns(4).spacing([14.0, 6.0]).min_row_height(30.0).show(ui, |ui| {
+            for (i, (name, hint)) in ROWS.iter().enumerate() {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(RichText::new(*name).color(TEXT));
+                    ui.label(theme::dim(*hint).small());
+                });
+
+                let recording = self.hk_record.is_some_and(|(r, _)| r == i);
+                let value = slot(&mut self.draft.hotkeys, i).clone();
+                let (text, color, stroke) = if recording {
+                    let (c, s, a) = hotkeys::held_modifiers();
+                    let mut t = String::new();
+                    for (on, m) in [(c, "Ctrl + "), (s, "Shift + "), (a, "Alt + ")] {
+                        if on {
+                            t.push_str(m);
+                        }
+                    }
+                    t.push_str("Taste drücken…");
+                    (t, GOLD_BRIGHT, GOLD)
+                } else if value.trim().is_empty() {
+                    ("aus".to_string(), TEXT_DIM, BORDER)
+                } else {
+                    match Hotkey::parse(&value) {
+                        Ok(hk) => (hk.label(), TEXT, BORDER_BRIGHT),
+                        Err(_) => (value.clone(), BAD, BAD),
+                    }
+                };
+                let badge = egui::Frame::new()
+                    .fill(BG)
+                    .stroke(Stroke::new(if recording { 1.5_f32 } else { 1.0 }, stroke))
+                    .corner_radius(4)
+                    .inner_margin(egui::Margin::symmetric(10, 4))
+                    .show(ui, |ui| {
+                        ui.set_min_width(190.0);
+                        ui.label(RichText::new(text).color(color).monospace());
+                    })
+                    .response
+                    .interact(Sense::click());
+                if badge.clicked() && !recording {
+                    hotkeys::start_recording();
+                    self.hk_record = Some((i, Instant::now()));
+                    self.hk_msg = None;
+                }
+
+                ui.horizontal(|ui| {
+                    if recording {
+                        if ui.button("Abbrechen").clicked() {
+                            hotkeys::cancel_recording();
+                            self.hk_record = None;
+                        }
+                    } else {
+                        if ui.button("Ändern").clicked() {
+                            hotkeys::start_recording();
+                            self.hk_record = Some((i, Instant::now()));
+                            self.hk_msg = None;
+                        }
+                        if ui.add_enabled(!value.trim().is_empty(), egui::Button::new("×")).on_hover_text("Hotkey ausschalten").clicked() {
+                            slot(&mut self.draft.hotkeys, i).clear();
+                            self.hk_msg = Some((i, "Ausgeschaltet".into(), false));
+                        }
+                    }
+                });
+
+                match &self.hk_msg {
+                    Some((r, msg, err)) if *r == i => {
+                        ui.label(RichText::new(msg).color(if *err { BAD } else { GOOD }).small());
+                    }
+                    _ => {
+                        ui.label("");
+                    }
+                }
+                ui.end_row();
+            }
+        });
     }
 
     fn league_combo(&mut self, ui: &mut egui::Ui, id: &str) {

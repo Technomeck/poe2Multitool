@@ -1,10 +1,15 @@
 name: Release
 
-# Push a tag like v0.2.0 (see release.ps1) -> builds the installer and publishes a GitHub release.
+# Reserve only: releases are normally built locally by release.ps1.
+# Run it by hand (Actions -> Release -> Run workflow) with an existing tag like v0.2.0 that has
+# no release yet; it then builds the installer on GitHub and publishes the release.
 # The app's auto-updater reads releases/latest of this repository.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Vorhandenes Tag, z. B. v0.2.0"
+        required: true
 
 permissions:
   contents: write
@@ -14,6 +19,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -23,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} passt nicht zu Cargo.toml ($v)" }
+          if ("v$v" -ne "${{ inputs.tag }}") { throw "Tag ${{ inputs.tag }} passt nicht zu Cargo.toml ($v)" }
           "VERSION=$v" >> $env:GITHUB_ENV
 
       - name: Test
@@ -50,6 +57,7 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          name: PoE2 MultiTool ${{ github.ref_name }}
+          tag_name: ${{ inputs.tag }}
+          name: PoE2 MultiTool ${{ inputs.tag }}
           body_path: release-notes.md
           files: dist/PoE2-MultiTool-Setup-${{ env.VERSION }}.exe
