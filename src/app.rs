@@ -105,6 +105,10 @@ pub struct App {
     reveal: Option<Result<Vec<RevealHit>, String>>,
     ritual: Option<Result<crate::ritual::ScanResult, String>>,
     ritual_progress: Option<(usize, usize)>,
+    /// value currency of the Ritual overlay ("divine" / "exalted" / "chaos")
+    ritual_unit: &'static str,
+    /// trade asking prices per unique name (None = search running)
+    ritual_asks: std::collections::HashMap<String, Option<Result<trade::Ask, String>>>,
     runes: Option<(Result<crate::runes::RuneScan, String>, win::Rect)>,
     scan_note: Option<(View, String)>,
     leagues: Vec<String>,
@@ -201,6 +205,8 @@ impl App {
             reveal: None,
             ritual: None,
             ritual_progress: None,
+            ritual_unit: "exalted",
+            ritual_asks: Default::default(),
             runes: None,
             scan_note: None,
             leagues: Vec::new(),
@@ -284,8 +290,14 @@ impl App {
                 Msg::Runes(r, rect) => self.runes = Some((r, rect)),
                 Msg::RitualProgress(d, t) => self.ritual_progress = Some((d, t)),
                 Msg::Ritual(r) => {
+                    if let Ok(res) = &r {
+                        self.fetch_ritual_asks(res);
+                    }
                     self.ritual = Some(r);
                     self.ritual_progress = None;
+                }
+                Msg::RitualAsk { name, result } => {
+                    self.ritual_asks.insert(name, Some(result));
                 }
                 Msg::ScanNote(v, s) => self.scan_note = Some((v, s)),
                 Msg::Leagues(list) => {
@@ -1174,7 +1186,7 @@ impl App {
         let p = self.price.as_mut().unwrap();
         let unique = p.item.rarity == item::Rarity::Unique;
         let market = ecor.and_then(|e| {
-            e.find(&p.item.name)
+            (if unique { e.find_unique(&p.item.name, &p.item.base) } else { e.find(&p.item.name) })
                 .or_else(|| if unique || p.item.base == p.item.name { None } else { e.find(&p.item.base) })
                 .cloned()
         });
@@ -1577,6 +1589,25 @@ impl App {
                     s.hotkeys.price_check
                 )).small());
                 ui.add_space(4.0);
+                let unit = &mut self.ritual_unit;
+                ui.horizontal(|ui| {
+                    ui.label(theme::dim("Wert in").small());
+                    for (cur, label) in [("divine", "Divine"), ("exalted", "Exalted"), ("chaos", "Chaos")] {
+                        if ui.selectable_label(*unit == cur, label).clicked() {
+                            *unit = cur;
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new("Wie kommen die Werte zustande?").color(MAGIC).small().underline()).on_hover_text(
+                            "Preis (gold): poe.ninja-Durchschnitt – für Uniques aus den Angeboten der Trade-Seite, für Omens aus dem Currency Exchange. \
+                             Er gilt für eine normale Version ohne besondere Rolls.\n\n\
+                             „Meist eingestellt für“: Live-Abfrage der Trade-Seite (nur Sofortkauf). Unter den 10 günstigsten Angeboten der häufigste Preis – \
+                             das, wofür andere Spieler das Item gerade wirklich anbieten.\n\n\
+                             Prozent: wie sicher das Item im Favours-Fenster am Bild erkannt wurde (nicht der Preis).",
+                        );
+                    });
+                });
+                ui.add_space(2.0);
                 let mut dets: Vec<&crate::ritual::Detection> = res.detections.iter().collect();
                 dets.sort_by(|a, b| {
                     let va = a.best().map_or(0.0, |m| m.0.div);
@@ -1601,6 +1632,32 @@ impl App {
         }
     }
 
+    /// Looks up on the trade site what the detected uniques are usually listed for (one after another).
+    fn fetch_ritual_asks(&mut self, res: &crate::ritual::ScanResult) {
+        let eco = self.eco();
+        let mut todo = Vec::new();
+        for d in &res.detections {
+            let Some((c, _)) = d.best() else { continue };
+            if d.uncertain() || c.category == "Ritual" || self.ritual_asks.get(&c.name).is_some_and(|a| !matches!(a, Some(Err(_)))) {
+                continue;
+            }
+            let base = eco.as_ref().and_then(|e| e.find(&c.name)).map(|p| p.base_type.clone()).unwrap_or_default();
+            self.ritual_asks.insert(c.name.clone(), None);
+            todo.push((c.name.clone(), base));
+        }
+        if todo.is_empty() {
+            return;
+        }
+        let league = self.sh.settings().league;
+        let sh = self.sh.clone();
+        std::thread::spawn(move || {
+            for (name, base) in todo {
+                let result = trade::unique_ask(&league, &name, &base);
+                sh.send(Msg::RitualAsk { name, result });
+            }
+        });
+    }
+
     fn ritual_row(&self, ui: &mut egui::Ui, d: &crate::ritual::Detection, eco: Option<&EconomyData>, threshold: f32) {
         let Some((best, conf)) = d.best() else {
             ui.label(theme::dim(format!("Unbekanntes Item ({}×{})", d.w, d.h)));
@@ -1609,6 +1666,8 @@ impl App {
         let uncertain = d.uncertain();
         let ex = eco.map_or(0.0, |e| e.to_ex(best.div));
         let hot = !uncertain && ex >= threshold as f64;
+        let unit = self.ritual_unit;
+        let league = self.sh.settings().league;
         let frame = egui::Frame::new()
             .fill(if hot { Color32::from_rgb(52, 42, 22) } else { BG_RAISED })
             .stroke(Stroke::new(1.0_f32, if hot { GOLD } else { BORDER }))
@@ -1626,17 +1685,108 @@ impl App {
                     if uncertain && d.matches.len() > 1 {
                         let names: Vec<&str> = d.matches.iter().map(|m| m.0.name.as_str()).collect();
                         ui.label(RichText::new(format!("Unsicher. Möglich: {}", names.join(", "))).color(MAGIC).small());
-                    } else {
-                        ui.label(RichText::new(format!("Erkannt aus {}×{}-Bereich", d.w, d.h)).color(MAGIC).small());
+                    }
+                    // the same unique on special bases looks identical but is priced separately
+                    if let Some(e) = eco.filter(|_| best.category != "Ritual") {
+                        let vars = e.variants(&best.name);
+                        if vars.len() > 1 {
+                            let rate = match unit {
+                                "divine" => 1.0,
+                                "chaos" => e.chaos_per_div,
+                                _ => e.ex_per_div,
+                            };
+                            let short = trade::currency_name(unit).map_or(unit, |n| n.split(' ').next().unwrap_or(n));
+                            let others: Vec<String> = vars[1..]
+                                .iter()
+                                .map(|v| {
+                                    let kind = v.base_type.split(' ').next().unwrap_or(&v.base_type);
+                                    format!("{kind} {} {short}", fmt_rate(v.div * rate))
+                                })
+                                .collect();
+                            ui.label(RichText::new(format!("Varianten: {}", others.join(" · "))).color(TEXT_DIM).small()).on_hover_text(format!(
+                                "Dieses Unique gibt es auf mehreren Basen, die im Favours-Fenster gleich aussehen.\nDer Preis oben gilt für die normale Basis ({}).\nWelche Basis es ist, zeigt der Price Check: Maus aufs Item + {}.",
+                                vars[0].base_type,
+                                self.sh.settings().hotkeys.price_check
+                            ));
+                        }
+                    }
+                    // what sellers usually ask on the trade site
+                    if best.category != "Ritual" && !uncertain {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 3.0;
+                            match self.ritual_asks.get(&best.name) {
+                                Some(None) => {
+                                    ui.add(egui::Spinner::new().size(10.0));
+                                    ui.label(theme::dim("Suche Angebote…").small());
+                                }
+                                Some(Some(Ok(ask))) => match &ask.common {
+                                    Some((amount, cur, count, considered)) => {
+                                        let r = ui.label(theme::dim("Meist eingestellt für").small());
+                                        ui.label(RichText::new(format!("{} ×", fmt_amount(*amount))).color(TEXT).small());
+                                        currency_icon_or_text(ui, &self.icons, eco, cur, 14.0);
+                                        let name = trade::currency_name(cur).unwrap_or(cur);
+                                        ui.label(RichText::new(name).color(TEXT).small());
+                                        let tip = format!(
+                                            "Trade-Seite, nur Sofortkauf (Instant Buyout):\n{count} der {considered} günstigsten Angebote kosten genau {} × {name}.{}\nInsgesamt {} Angebote.",
+                                            fmt_amount(*amount),
+                                            ask.cheapest
+                                                .as_ref()
+                                                .map(|(a, c)| format!("\nGünstigstes Angebot: {} × {}", fmt_amount(*a), trade::currency_name(c).unwrap_or(c)))
+                                                .unwrap_or_default(),
+                                            ask.total
+                                        );
+                                        r.on_hover_text(tip);
+                                        if ui.small_button("Trade").on_hover_text("Diese Suche auf der Trade-Seite öffnen").clicked() {
+                                            win::open_url(&trade::trade_url(&league, &ask.search_id));
+                                        }
+                                    }
+                                    None => {
+                                        ui.label(theme::dim("Keine Sofortkauf-Angebote gefunden").small());
+                                    }
+                                },
+                                Some(Some(Err(e))) => {
+                                    ui.label(RichText::new("Trade-Suche fehlgeschlagen").color(BAD).small()).on_hover_text(e);
+                                }
+                                None => {}
+                            }
+                        });
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.vertical(|ui| {
                         if let Some(e) = eco {
-                            ui.label(RichText::new(e.format(best.div)).color(if hot { GOLD_BRIGHT } else { GOLD }).size(16.0).strong());
+                            let rate = match unit {
+                                "divine" => 1.0,
+                                "chaos" => e.chaos_per_div,
+                                _ => e.ex_per_div,
+                            };
+                            let r = ui
+                                .horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    ui.label(RichText::new(fmt_rate(best.div * rate)).color(if hot { GOLD_BRIGHT } else { GOLD }).size(16.0).strong());
+                                    currency_icon_or_text(ui, &self.icons, eco, unit, 20.0);
+                                })
+                                .response;
+                            let src = if best.category == "Ritual" {
+                                "poe.ninja: aktueller Kurs am Currency Exchange (Omens werden dort gehandelt).".to_string()
+                            } else {
+                                let listings = e.find(&best.name).map_or(0, |p| p.listings);
+                                format!(
+                                    "poe.ninja: Preisschätzung aus den aktuellen Angeboten auf der Trade-Seite ({listings} Angebote), in der App höchstens 30 min alt.\nRolls sind nicht berücksichtigt: gute Rolls können deutlich mehr wert sein."
+                                )
+                            };
+                            r.on_hover_text(format!(
+                                "{src}\n\n= {} div · {} ex · {} chaos",
+                                fmt_rate(best.div),
+                                fmt_rate(best.div * e.ex_per_div),
+                                fmt_rate(best.div * e.chaos_per_div)
+                            ));
                         }
                         let col = if *conf >= 70.0 { GOOD } else if *conf >= 55.0 { GOLD } else { BAD };
-                        ui.label(RichText::new(format!("{conf:.0} %")).color(col).small());
+                        ui.label(RichText::new(format!("{conf:.0} % sicher")).color(col).small()).on_hover_text(format!(
+                            "Erkennungssicherheit: Wie genau das Bild im Favours-Fenster ({}×{} Felder) mit dem offiziellen Icon übereinstimmt.\nAb 70 % sicher · 55–70 % bitte prüfen · unter 55 % unsicher.\nDer Prozentwert sagt nichts über den Preis aus.",
+                            d.w, d.h
+                        ));
                     });
                 });
             });

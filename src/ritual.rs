@@ -108,7 +108,9 @@ fn build_db(eco: &EconomyData, progress: &(impl Fn(usize, usize) + Sync)) -> Res
             continue;
         }
         let (w, h) = if e.category == "Ritual" { (1, 1) } else { cell_size_from_url(&e.icon).unwrap_or((1, 1)) };
-        cands.push(Candidate { name: e.name.clone(), category: e.category.clone(), div: e.div, icon: e.icon.clone(), w, h });
+        // base variants share the icon: price of the most traded variant (the plain base)
+        let div = eco.find(&e.name).map_or(e.div, |p| p.div);
+        cands.push(Candidate { name: e.name.clone(), category: e.category.clone(), div, icon: e.icon.clone(), w, h });
     }
     let total = cands.len();
     let done = AtomicUsize::new(0);

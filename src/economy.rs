@@ -78,9 +78,27 @@ pub struct EconomyData {
 impl EconomyData {
     fn build_index(&mut self) {
         self.index.clear();
+        // several entries can share a name (uniques on "Runeforged"/"Runemastered" bases):
+        // the plain lookup returns the most traded one
         for (i, e) in self.items.iter().enumerate() {
-            self.index.entry(e.name.to_lowercase()).or_insert(i);
+            let slot = self.index.entry(e.name.to_lowercase()).or_insert(i);
+            if e.listings > self.items[*slot].listings {
+                *slot = i;
+            }
         }
+    }
+
+    /// All entries with this name (base variants of a unique), most traded first.
+    pub fn variants(&self, name: &str) -> Vec<&PriceEntry> {
+        let n = name.trim();
+        let mut v: Vec<&PriceEntry> = self.items.iter().filter(|e| e.name.eq_ignore_ascii_case(n)).collect();
+        v.sort_by(|a, b| b.listings.cmp(&a.listings));
+        v
+    }
+
+    /// A unique on a specific base ("Runemastered Oak Greathammer"), else its most traded variant.
+    pub fn find_unique(&self, name: &str, base: &str) -> Option<&PriceEntry> {
+        self.variants(name).into_iter().find(|e| e.base_type.eq_ignore_ascii_case(base.trim())).or_else(|| self.find(name))
     }
 
     pub fn find(&self, name: &str) -> Option<&PriceEntry> {
@@ -390,6 +408,29 @@ fn fetch_all(league: &str) -> Result<EconomyData, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn unique_variants_prefer_most_traded() {
+        let e = |base: &str, div: f64, listings: u32| PriceEntry {
+            name: "Hrimnor's Hymn".into(),
+            div,
+            icon: String::new(),
+            category: "UniqueWeapons".into(),
+            change: None,
+            base_type: base.into(),
+            listings,
+            spark: Vec::new(),
+            volume: 0.0,
+        };
+        let mut d = EconomyData::default();
+        d.items = vec![e("Runemastered Oak Greathammer", 0.91, 34), e("Runeforged Oak Greathammer", 0.41, 14), e("Oak Greathammer", 0.10, 204)];
+        d.build_index();
+        assert_eq!(d.find("Hrimnor's Hymn").unwrap().base_type, "Oak Greathammer");
+        assert_eq!(d.find_unique("Hrimnor's Hymn", "Runemastered Oak Greathammer").unwrap().div, 0.91);
+        assert_eq!(d.variants("hrimnor's hymn").len(), 3);
+    }
+
     #[test]
     #[ignore]
     fn live_fetch() {

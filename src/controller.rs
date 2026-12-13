@@ -64,6 +64,8 @@ pub enum Msg {
     /// rune scan + the screen rectangle of the badge strip window
     Runes(Result<crate::runes::RuneScan, String>, Rect),
     Ritual(Result<crate::ritual::ScanResult, String>),
+    /// trade-site asking price of a unique shown in the Ritual overlay
+    RitualAsk { name: String, result: Result<trade::Ask, String> },
     #[allow(dead_code)] // status text for the Ritual/Rune screen scans
     ScanNote(View, String),
     TradeDone { req: u64, result: Result<trade::TradeResult, String> },
