@@ -3,6 +3,19 @@
 Neueste Version oben. Der Abschnitt einer Version wird beim Release automatisch zur
 Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was ist neu“.
 
+## 0.1.3 – 2026-12-13
+
+### Neu: Economy
+- Neuer Reiter „Economy“ mit allen Wechselkursen vom Currency Exchange (Quelle: poe.ninja)
+- Oben die Leitkurse: 1 Divine in Exalted und Chaos, 1 Exalted in Chaos
+- Kategorien wie bei poe.ninja: Currency, Fragments, Runes, Essences, Soul Cores, Omens, Abyss, Gems, Idols, Expedition, Delirium, Breach, Verisium
+- Wert wahlweise in Divine, Exalted oder Chaos, 7-Tage-Trend mit Kurve, Handelsvolumen
+- Suche, Sortierung per Klick auf die Spaltenüberschrift, „Aktualisieren“ lädt sofort neue Kurse
+
+### Verbessert
+- Update-Dialog zeigt „Was ist neu“ übersichtlich formatiert
+- Ein minimiertes Dashboard wird über Tray und Hotkey wieder hergeholt
+
 ## 0.1.2 – 2026-12-13
 
 Erste öffentliche Version.

@@ -59,6 +59,9 @@ pub struct PriceEntry {
     /// 7-day trend (percent change per day, poe.ninja sparkline)
     #[serde(default)]
     pub spark: Vec<f64>,
+    /// traded volume (in divines) on the currency exchange
+    #[serde(default)]
+    pub volume: f64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -139,7 +142,7 @@ impl Economy {
 
     fn cache_name(league: &str) -> String {
         let slug: String = league.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-        format!("economy2-{}.json", slug.to_lowercase())
+        format!("economy3-{}.json", slug.to_lowercase())
     }
 
     /// Cached prices regardless of age (for the offline screenshot test mode).
@@ -151,9 +154,20 @@ impl Economy {
 
     /// Makes sure prices for `league` are loaded and fresh. Non-blocking; calls `done` when finished.
     pub fn ensure(self: &Arc<Self>, league: &str, done: impl FnOnce() + Send + 'static) {
-        if let Some(d) = self.get() {
-            if d.league == league && d.age_minutes() < MAX_AGE.as_secs() / 60 {
-                return;
+        self.load(league, false, done);
+    }
+
+    /// Fetches fresh prices from poe.ninja right now (ignores the 30 minute cache).
+    pub fn refresh(self: &Arc<Self>, league: &str, done: impl FnOnce() + Send + 'static) {
+        self.load(league, true, done);
+    }
+
+    fn load(self: &Arc<Self>, league: &str, force: bool, done: impl FnOnce() + Send + 'static) {
+        if !force {
+            if let Some(d) = self.get() {
+                if d.league == league && d.age_minutes() < MAX_AGE.as_secs() / 60 {
+                    return;
+                }
             }
         }
         if self.loading.swap(true, Ordering::SeqCst) {
@@ -165,7 +179,8 @@ impl Economy {
             .name("economy".into())
             .spawn(move || {
                 // fresh disk cache first (no network at all on quick restarts)
-                if let Some(mut cached) = http::read_cache::<EconomyData>(&Self::cache_name(&league), MAX_AGE) {
+                let fresh_cache = if force { None } else { http::read_cache::<EconomyData>(&Self::cache_name(&league), MAX_AGE) };
+                if let Some(mut cached) = fresh_cache {
                     cached.build_index();
                     *me.data.write().unwrap() = Some(Arc::new(cached));
                 } else {
@@ -230,6 +245,8 @@ struct ExchangeLine {
     id: String,
     #[serde(rename = "primaryValue")]
     primary_value: Option<f64>,
+    #[serde(rename = "volumePrimaryValue", default)]
+    volume: Option<f64>,
     sparkline: Option<Sparkline>,
 }
 
@@ -311,6 +328,7 @@ fn fetch_all(league: &str) -> Result<EconomyData, String> {
                         base_type: String::new(),
                         listings: 0,
                         spark: line.sparkline.as_ref().map(|s| s.points()).unwrap_or_default(),
+                        volume: line.volume.unwrap_or(0.0),
                     });
                 }
             }
@@ -344,6 +362,7 @@ fn fetch_all(league: &str) -> Result<EconomyData, String> {
                         category: ty.to_string(),
                         change: l.spark_line.as_ref().and_then(|s| s.total_change),
                         spark: l.spark_line.as_ref().map(|s| s.points()).unwrap_or_default(),
+                        volume: 0.0,
                         base_type: l.base_type,
                         listings: l.listing_count,
                     });

@@ -30,6 +30,7 @@ thread_local! {
 enum Page {
     Overview,
     Price,
+    Economy,
     Ritual,
     Runes,
     Reveal,
@@ -116,6 +117,7 @@ pub struct App {
     instill_pick: [Option<u8>; 3],
     paste_text: String,
     first_frame: bool,
+    eco_view: EcoView,
     /// title-bar move / edge resize in progress
     win_drag: Option<WinDrag>,
     game_running: bool,
@@ -207,6 +209,7 @@ impl App {
             instill_pick: [None; 3],
             paste_text: String::new(),
             first_frame: true,
+            eco_view: EcoView::default(),
             win_drag: None,
             game_running: false,
             last_game_check: Instant::now() - Duration::from_secs(10),
@@ -519,6 +522,7 @@ impl App {
                 let items = [
                     (Page::Overview, "Übersicht"),
                     (Page::Price, "Price Checker"),
+                    (Page::Economy, "Economy"),
                     (Page::Ritual, "Ritual Loot"),
                     (Page::Reveal, "Reveal Mods"),
                     (Page::Runes, "Rune Rewards"),
@@ -539,6 +543,7 @@ impl App {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.page {
                     Page::Overview => self.page_overview(ui),
                     Page::Price => self.page_price(ui),
+                    Page::Economy => self.page_economy(ui),
                     Page::Ritual => {
                         page_header(ui, "Ritual Loot", &self.hk(|h| &h.ritual_loot), "Werte der Ritual-Belohnungen (Omens) auf einen Blick. Belohnungen über deiner Schwelle werden hervorgehoben. Für Uniques im Favours-Fenster: Maus drauf und Price-Check-Hotkey drücken.");
                         self.body_ritual(ui);
@@ -558,6 +563,210 @@ impl App {
                     Page::Settings => self.page_settings(ui),
                 });
             });
+    }
+
+    /// Exchange rates like poe.ninja's economy pages (all currency-exchange categories).
+    fn page_economy(&mut self, ui: &mut egui::Ui) {
+        page_header(ui, "Economy", "", "Wechselkurse vom Currency Exchange (Quelle: poe.ninja). Klick auf eine Spaltenüberschrift sortiert.");
+        let league = self.sh.settings().league;
+        let Some(eco) = self.eco() else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(theme::dim("Lade Marktpreise…"));
+            });
+            if let Some(e) = self.sh.economy.last_error.lock().unwrap().as_ref() {
+                ui.label(RichText::new(e).color(BAD));
+            }
+            return;
+        };
+        let ecor = Some(&*eco);
+        let icons = &self.icons;
+        let v = &mut self.eco_view;
+
+        // ---- headline rates
+        ui.horizontal_wrapped(|ui| {
+            let ex_per_chaos = if eco.ex_per_div > 0.0 { eco.chaos_per_div / eco.ex_per_div } else { 0.0 };
+            for (from, to, rate) in [("divine", "exalted", eco.ex_per_div), ("divine", "chaos", eco.chaos_per_div), ("exalted", "chaos", ex_per_chaos)] {
+                theme::card().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.label(RichText::new("1").color(TEXT).size(16.0));
+                        currency_icon_or_text(ui, icons, ecor, from, 24.0);
+                        ui.label(RichText::new("=").color(TEXT_DIM).size(16.0));
+                        ui.label(RichText::new(fmt_rate(rate)).color(GOLD_BRIGHT).size(18.0).strong());
+                        currency_icon_or_text(ui, icons, ecor, to, 24.0);
+                    });
+                });
+            }
+        });
+        ui.add_space(6.0);
+
+        // ---- category chips
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+            for (key, label) in ECO_CATEGORIES {
+                if ui.selectable_label(v.category == *key, *label).clicked() {
+                    v.category = key;
+                }
+            }
+        });
+        ui.add_space(4.0);
+
+        // ---- toolbar: search, value currency, refresh
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut v.search).hint_text("🔍 Suchen…").desired_width(200.0));
+            ui.add_space(8.0);
+            ui.label(theme::dim("Wert in").small());
+            for (cur, label) in [("divine", "Divine"), ("exalted", "Exalted"), ("chaos", "Chaos")] {
+                if ui.selectable_label(v.unit == cur, label).clicked() {
+                    v.unit = cur;
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let loading = self.sh.economy.is_loading();
+                if ui.add_enabled(!loading, egui::Button::new(if loading { "Lädt…" } else { "Aktualisieren" })).clicked() {
+                    let sh = self.sh.clone();
+                    self.sh.economy.refresh(&league, move || sh.send(Msg::Repaint));
+                }
+                ui.label(theme::dim(format!("Stand: vor {} min", eco.age_minutes())).small());
+                if ui.small_button("Auf poe.ninja").clicked() {
+                    let slug: String = league.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+                    win::open_url(&format!("https://poe.ninja/poe2/economy/{slug}/{}", kebab(v.category)));
+                }
+            });
+        });
+        ui.add_space(6.0);
+
+        // ---- rows
+        let unit_rate = match v.unit {
+            "exalted" => eco.ex_per_div,
+            "chaos" => eco.chaos_per_div,
+            _ => 1.0,
+        }
+        .max(1e-9);
+        let needle = v.search.to_lowercase();
+        let mut rows: Vec<&crate::economy::PriceEntry> =
+            eco.in_category(v.category).filter(|e| needle.is_empty() || e.name.to_lowercase().contains(&needle)).collect();
+        let cmp_f = |a: f64, b: f64| a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal);
+        rows.sort_by(|a, b| {
+            let o = match v.sort {
+                EcoSort::Name => a.name.cmp(&b.name),
+                EcoSort::Value => cmp_f(a.div, b.div),
+                EcoSort::Change => cmp_f(a.change.unwrap_or(0.0), b.change.unwrap_or(0.0)),
+                EcoSort::Volume => cmp_f(a.volume, b.volume),
+            };
+            if v.desc {
+                o.reverse()
+            } else {
+                o
+            }
+        });
+
+        // column widths: icon | name | value | 7 days | volume
+        let (w_val, w_trend, w_vol) = (130.0, 150.0, 90.0);
+        let header = |ui: &mut egui::Ui, v: &mut EcoView, sort: EcoSort, label: &str, w: f32, right: bool| {
+            let layout = if right { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
+            ui.allocate_ui_with_layout(egui::vec2(w, 18.0), layout, |ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                // painted sort triangle (the font has no arrow glyphs); first in right-to-left = rightmost
+                let draw_arrow = |ui: &mut egui::Ui| {
+                    if v.sort == sort {
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), Sense::hover());
+                        let (t, b) = (r.top() + 1.0, r.bottom() - 1.0);
+                        let pts = if v.desc {
+                            vec![egui::pos2(r.left(), t), egui::pos2(r.right(), t), egui::pos2(r.center().x, b)]
+                        } else {
+                            vec![egui::pos2(r.left(), b), egui::pos2(r.right(), b), egui::pos2(r.center().x, t)]
+                        };
+                        ui.painter().add(egui::Shape::convex_polygon(pts, GOLD, Stroke::NONE));
+                    }
+                };
+                if right {
+                    draw_arrow(ui);
+                }
+                let r = ui.add(egui::Label::new(RichText::new(label).color(GOLD).size(11.0)).sense(Sense::click()));
+                if !right {
+                    draw_arrow(ui);
+                }
+                if r.clicked() {
+                    if v.sort == sort {
+                        v.desc = !v.desc;
+                    } else {
+                        v.sort = sort;
+                        v.desc = sort != EcoSort::Name;
+                    }
+                }
+            });
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(34.0);
+            let w_name = (ui.available_width() - w_val - w_trend - w_vol - 3.0 * ui.spacing().item_spacing.x).max(120.0);
+            header(ui, v, EcoSort::Name, "NAME", w_name, false);
+            header(ui, v, EcoSort::Value, "WERT", w_val, true);
+            header(ui, v, EcoSort::Change, "7 TAGE", w_trend, true);
+            header(ui, v, EcoSort::Volume, "VOLUMEN", w_vol, true);
+        });
+        ui.separator();
+        if rows.is_empty() {
+            ui.label(theme::dim("Keine Einträge."));
+            return;
+        }
+        let unit = v.unit;
+        let row_h = 34.0;
+        egui::ScrollArea::vertical().id_salt("eco_rows").auto_shrink([false, true]).max_height(ui.available_height().max(260.0)).show_rows(
+            ui,
+            row_h,
+            rows.len(),
+            |ui, range| {
+                for (i, e) in rows[range.clone()].iter().enumerate() {
+                    let stripe = (range.start + i) % 2 == 0;
+                    egui::Frame::new()
+                        .fill(if stripe { Color32::from_rgba_unmultiplied(255, 255, 255, 5) } else { Color32::TRANSPARENT })
+                        .corner_radius(4)
+                        .inner_margin(egui::Margin::symmetric(4, 1))
+                        .show(ui, |ui| {
+                            ui.set_height(row_h - 4.0);
+                            ui.horizontal_centered(|ui| {
+                                icons.show(ui, &e.icon, 26.0);
+                                let w_name = (ui.available_width() - w_val - w_trend - w_vol - 3.0 * ui.spacing().item_spacing.x).max(120.0);
+                                ui.allocate_ui_with_layout(egui::vec2(w_name, row_h - 4.0), Layout::left_to_right(Align::Center), |ui| {
+                                    ui.add(egui::Label::new(RichText::new(&e.name).color(TEXT)).truncate());
+                                });
+                                let value = e.div * unit_rate;
+                                let r = ui
+                                    .allocate_ui_with_layout(egui::vec2(w_val, row_h - 4.0), Layout::right_to_left(Align::Center), |ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
+                                        currency_icon_or_text(ui, icons, ecor, unit, 20.0);
+                                        ui.label(RichText::new(fmt_rate(value)).color(GOLD_BRIGHT).strong());
+                                    })
+                                    .response;
+                                if value > 0.0 && value < 1.0 {
+                                    let name = trade::currency_name(unit).unwrap_or(unit);
+                                    r.on_hover_text(format!("1 {name} = {} × {}", fmt_rate(1.0 / value), e.name));
+                                }
+                                ui.allocate_ui_with_layout(egui::vec2(w_trend, row_h - 4.0), Layout::right_to_left(Align::Center), |ui| {
+                                    let ch = e.change.unwrap_or(0.0);
+                                    let col = if ch > 0.5 {
+                                        GOOD
+                                    } else if ch < -0.5 {
+                                        BAD
+                                    } else {
+                                        TEXT_DIM
+                                    };
+                                    ui.add_sized([46.0, 18.0], egui::Label::new(RichText::new(format!("{ch:+.0}%")).color(col).small()));
+                                    if e.spark.len() >= 2 {
+                                        sparkline_colored(ui, &e.spark, egui::vec2(90.0, 22.0), col);
+                                    }
+                                });
+                                ui.allocate_ui_with_layout(egui::vec2(w_vol, row_h - 4.0), Layout::right_to_left(Align::Center), |ui| {
+                                    let text = if e.volume > 0.0 { format!("{} div", fmt_rate(e.volume)) } else { "–".into() };
+                                    ui.label(RichText::new(text).color(TEXT_DIM).small());
+                                });
+                            });
+                        });
+                }
+            },
+        );
     }
 
     fn hk(&self, f: impl Fn(&crate::settings::Hotkeys) -> &String) -> String {
@@ -1629,6 +1838,74 @@ impl eframe::App for App {
 
 // ---------------------------------------------------------------------------------------------
 
+/// poe.ninja currency-exchange categories (type id, label).
+const ECO_CATEGORIES: &[(&str, &str)] = &[
+    ("Currency", "Currency"),
+    ("Fragments", "Fragments"),
+    ("Runes", "Runes"),
+    ("Essences", "Essences"),
+    ("SoulCores", "Soul Cores"),
+    ("Ritual", "Omens"),
+    ("Abyss", "Abyss"),
+    ("UncutGems", "Uncut Gems"),
+    ("LineageSupportGems", "Lineage Gems"),
+    ("Idols", "Idols"),
+    ("Expedition", "Expedition"),
+    ("Delirium", "Delirium"),
+    ("Breach", "Breach"),
+    ("Verisium", "Verisium"),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EcoSort {
+    Name,
+    Value,
+    Change,
+    Volume,
+}
+
+struct EcoView {
+    category: &'static str,
+    unit: &'static str,
+    search: String,
+    sort: EcoSort,
+    desc: bool,
+}
+
+impl Default for EcoView {
+    fn default() -> Self {
+        Self { category: "Currency", unit: "exalted", search: String::new(), sort: EcoSort::Value, desc: true }
+    }
+}
+
+/// "UncutGems" -> "uncut-gems" (poe.ninja URL slug)
+fn kebab(s: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push('-');
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
+/// Number formatting for exchange rates: more decimals for small values.
+fn fmt_rate(v: f64) -> String {
+    let a = v.abs();
+    if a >= 100.0 {
+        format!("{v:.0}")
+    } else if a >= 10.0 {
+        format!("{v:.1}")
+    } else if a >= 1.0 {
+        format!("{v:.2}")
+    } else if a >= 0.01 {
+        format!("{v:.3}")
+    } else {
+        format!("{v:.4}")
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DragKind {
     Move,
@@ -2079,6 +2356,10 @@ fn mod_kind_label(kind: item::ModKind, affix: Option<&'static str>, unique: bool
 
 /// Small 7-day trend line.
 fn sparkline(ui: &mut egui::Ui, data: &[f64], size: egui::Vec2) {
+    sparkline_colored(ui, data, size, GOLD);
+}
+
+fn sparkline_colored(ui: &mut egui::Ui, data: &[f64], size: egui::Vec2, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let lo = data.iter().cloned().fold(f64::MAX, f64::min);
     let hi = data.iter().cloned().fold(f64::MIN, f64::max);
@@ -2094,7 +2375,7 @@ fn sparkline(ui: &mut egui::Ui, data: &[f64], size: egui::Vec2) {
             )
         })
         .collect();
-    ui.painter().add(egui::Shape::line(pts, Stroke::new(2.0_f32, GOLD)));
+    ui.painter().add(egui::Shape::line(pts, Stroke::new(2.0_f32, color)));
 }
 
 fn fmt_amount(v: f64) -> String {
