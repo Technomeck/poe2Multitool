@@ -1599,10 +1599,10 @@ impl App {
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(RichText::new("Wie kommen die Werte zustande?").color(MAGIC).small().underline()).on_hover_text(
-                            "Preis (gold): poe.ninja-Durchschnitt – für Uniques aus den Angeboten der Trade-Seite, für Omens aus dem Currency Exchange. \
-                             Er gilt für eine normale Version ohne besondere Rolls.\n\n\
-                             „Meist eingestellt für“: Live-Abfrage der Trade-Seite (nur Sofortkauf). Unter den 10 günstigsten Angeboten der häufigste Preis – \
-                             das, wofür andere Spieler das Item gerade wirklich anbieten.\n\n\
+                            "Preis (gold): für Uniques der Live-Preis von der Trade-Seite – unter den 10 günstigsten Sofortkauf-Angeboten \
+                             der häufigste Preis, also das, was du dafür gerade realistisch bekommst. Solange die Abfrage läuft oder nichts findet, \
+                             steht dort die Schätzung von poe.ninja (klein darunter markiert). Omens: Kurs am Currency Exchange (poe.ninja).\n\n\
+                             Sortierung und goldene Hervorhebung richten sich nach diesem Preis.\n\n\
                              Prozent: wie sicher das Item im Favours-Fenster am Bild erkannt wurde (nicht der Preis).",
                         );
                     });
@@ -1610,8 +1610,8 @@ impl App {
                 ui.add_space(2.0);
                 let mut dets: Vec<&crate::ritual::Detection> = res.detections.iter().collect();
                 dets.sort_by(|a, b| {
-                    let va = a.best().map_or(0.0, |m| m.0.div);
-                    let vb = b.best().map_or(0.0, |m| m.0.div);
+                    let va = self.ritual_value(a, eco.as_deref()).map_or(0.0, |v| v.0);
+                    let vb = self.ritual_value(b, eco.as_deref()).map_or(0.0, |v| v.0);
                     vb.partial_cmp(&va).unwrap_or(std::cmp::Ordering::Equal)
                 });
                 for d in dets {
@@ -1658,13 +1658,28 @@ impl App {
         });
     }
 
+    /// Value of a detected reward in divines: the live trade price ("meist eingestellt für") when known,
+    /// else the poe.ninja estimate. The bool says whether it is the trade price.
+    fn ritual_value(&self, d: &crate::ritual::Detection, eco: Option<&EconomyData>) -> Option<(f64, bool)> {
+        let (best, _) = d.best()?;
+        if !d.uncertain() {
+            if let (Some(Some(Ok(ask))), Some(e)) = (self.ritual_asks.get(&best.name), eco) {
+                if let Some(div) = ask.common.as_ref().and_then(|(amount, cur, _, _)| trade::currency_to_div(e, cur, *amount)) {
+                    return Some((div, true));
+                }
+            }
+        }
+        Some((best.div, false))
+    }
+
     fn ritual_row(&self, ui: &mut egui::Ui, d: &crate::ritual::Detection, eco: Option<&EconomyData>, threshold: f32) {
         let Some((best, conf)) = d.best() else {
             ui.label(theme::dim(format!("Unbekanntes Item ({}×{})", d.w, d.h)));
             return;
         };
         let uncertain = d.uncertain();
-        let ex = eco.map_or(0.0, |e| e.to_ex(best.div));
+        let (value, from_trade) = self.ritual_value(d, eco).unwrap_or((best.div, false));
+        let ex = eco.map_or(0.0, |e| e.to_ex(value));
         let hot = !uncertain && ex >= threshold as f64;
         let unit = self.ritual_unit;
         let league = self.sh.settings().league;
@@ -1763,26 +1778,40 @@ impl App {
                             let r = ui
                                 .horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 3.0;
-                                    ui.label(RichText::new(fmt_rate(best.div * rate)).color(if hot { GOLD_BRIGHT } else { GOLD }).size(16.0).strong());
+                                    ui.label(RichText::new(fmt_rate(value * rate)).color(if hot { GOLD_BRIGHT } else { GOLD }).size(16.0).strong());
                                     currency_icon_or_text(ui, &self.icons, eco, unit, 20.0);
                                 })
                                 .response;
-                            let src = if best.category == "Ritual" {
+                            let short = trade::currency_name(unit).map_or(unit, |n| n.split(' ').next().unwrap_or(n));
+                            let ninja_listings = e.find(&best.name).map_or(0, |p| p.listings);
+                            let ninja_src = if best.category == "Ritual" {
                                 "poe.ninja: aktueller Kurs am Currency Exchange (Omens werden dort gehandelt).".to_string()
                             } else {
-                                let listings = e.find(&best.name).map_or(0, |p| p.listings);
+                                format!("poe.ninja: Schätzung aus den Angeboten auf der Trade-Seite ({ninja_listings} Angebote). Liegt bei billigen Uniques oft zu hoch, weil viele zu teuer eingestellt und nie verkauft werden.")
+                            };
+                            let tip = if from_trade {
                                 format!(
-                                    "poe.ninja: Preisschätzung aus den aktuellen Angeboten auf der Trade-Seite ({listings} Angebote), in der App höchstens 30 min alt.\nRolls sind nicht berücksichtigt: gute Rolls können deutlich mehr wert sein."
+                                    "Live-Preis von der Trade-Seite: der häufigste Preis unter den 10 günstigsten Sofortkauf-Angeboten – das, was du dafür gerade realistisch bekommst.\n\nZum Vergleich {ninja_src}\n= {} {short}",
+                                    fmt_rate(best.div * rate)
                                 )
+                            } else {
+                                format!("{ninja_src}\n\nRolls sind nicht berücksichtigt: gute Rolls können deutlich mehr wert sein.")
                             };
                             r.on_hover_text(format!(
-                                "{src}\n\n= {} div · {} ex · {} chaos",
-                                fmt_rate(best.div),
-                                fmt_rate(best.div * e.ex_per_div),
-                                fmt_rate(best.div * e.chaos_per_div)
+                                "{tip}\n\nWert oben = {} div · {} ex · {} chaos",
+                                fmt_rate(value),
+                                fmt_rate(value * e.ex_per_div),
+                                fmt_rate(value * e.chaos_per_div)
                             ));
-                        }
-                        let col = if *conf >= 70.0 { GOOD } else if *conf >= 55.0 { GOLD } else { BAD };
+                            let sub = if from_trade {
+                                format!("Trade · ninja {} {short}", fmt_rate(best.div * rate))
+                            } else if best.category == "Ritual" {
+                                "poe.ninja".to_string()
+                            } else {
+                                "Schätzung (poe.ninja)".to_string()
+                            };
+                            ui.label(RichText::new(sub).color(TEXT_DIM).size(10.0));
+                        }                        let col = if *conf >= 70.0 { GOOD } else if *conf >= 55.0 { GOLD } else { BAD };
                         ui.label(RichText::new(format!("{conf:.0} % sicher")).color(col).small()).on_hover_text(format!(
                             "Erkennungssicherheit: Wie genau das Bild im Favours-Fenster ({}×{} Felder) mit dem offiziellen Icon übereinstimmt.\nAb 70 % sicher · 55–70 % bitte prüfen · unter 55 % unsicher.\nDer Prozentwert sagt nichts über den Preis aus.",
                             d.w, d.h

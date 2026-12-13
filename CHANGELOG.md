@@ -7,12 +7,15 @@ Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was i
 
 ### Ritual Loot
 - Wert wahlweise in Divine, Exalted oder Chaos (Umschalter oben im Overlay)
-- Neu bei jedem Unique: „Meist eingestellt für …“ – Live-Abfrage der Trade-Seite (Sofortkauf), mit Button zur Suche
+- Uniques zeigen jetzt den Live-Preis von der Trade-Seite (häufigster Preis unter den 10 günstigsten Sofortkauf-Angeboten) statt der oft zu hohen poe.ninja-Schätzung; poe.ninja steht klein darunter zum Vergleich
+- „Meist eingestellt für …“ mit Button, der die Suche auf der Trade-Seite öffnet
+- Sortierung und goldene Hervorhebung richten sich nach dem Trade-Preis
 - Erklärungen per Maus-Hover: woher der Preis kommt und was der Prozentwert bedeutet (Erkennungssicherheit, nicht der Preis)
 - Korrigiert: Uniques, die es auch auf „Runeforged“-/„Runemastered“-Basen gibt, zeigten den Preis der teuersten Variante (z. B. Hrimnor's Hymn 103 ex statt ~11 ex). Jetzt gilt die normale Basis, die anderen Varianten stehen darunter
 
 ### Price Checker
 - Korrigiert: Bei Uniques wird der poe.ninja-Preis der passenden Basis-Variante verwendet
+
 ## 0.1.5 – 2026-12-13
 
 ### Verbessert
