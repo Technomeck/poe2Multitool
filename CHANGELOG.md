@@ -3,6 +3,11 @@
 Neueste Version oben. Der Abschnitt einer Version wird beim Release automatisch zur
 Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was ist neu“.
 
+## 0.1.5 – 2026-12-13
+
+### Verbessert
+- Einstellungen: Die Hotkey-Liste nutzt die volle Fensterbreite, Namen und Beschreibungen brechen nicht mehr Buchstabe für Buchstabe um
+- Das Dashboard öffnet größer (1100 × 720) und lässt sich nicht mehr so schmal ziehen, dass Inhalte gequetscht werden
 ## 0.1.4 – 2026-12-13
 
 ### Price Checker: Suche nach Item Category

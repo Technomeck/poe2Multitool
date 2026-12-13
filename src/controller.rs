@@ -28,7 +28,7 @@ impl View {
     /// Overlay/window size in points (scaled by DPI and the user's overlay scale).
     pub fn size(self) -> (f32, f32) {
         match self {
-            View::Dashboard => (1000.0, 680.0),
+            View::Dashboard => (1100.0, 720.0),
             View::PriceCheck => (470.0, 760.0),
             View::Ritual => (440.0, 620.0),
             View::Reveal => (460.0, 380.0),

@@ -406,15 +406,15 @@ impl App {
                         r.h += dy;
                     }
                 }
-                const MIN_W: i32 = 320;
-                const MIN_H: i32 = 220;
-                if r.w < MIN_W {
+                // the dashboard needs room for its side menu + settings rows
+                let (min_w, min_h) = if self.view == View::Dashboard { (860, 520) } else { (320, 220) };
+                if r.w < min_w {
                     if matches!(d.kind, DragKind::Left | DragKind::BottomLeft) {
-                        r.x -= MIN_W - r.w;
+                        r.x -= min_w - r.w;
                     }
-                    r.w = MIN_W;
+                    r.w = min_w;
                 }
-                r.h = r.h.max(MIN_H);
+                r.h = r.h.max(min_h);
                 win::move_resize(self.sh.hwnd, r);
             }
         }
@@ -946,6 +946,7 @@ impl App {
         ui.add_space(10.0);
 
         theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.label(RichText::new("Allgemein").color(GOLD));
             egui::Grid::new("general").num_columns(2).spacing([20.0, 8.0]).show(ui, |ui| {
                 ui.label("Liga");
@@ -976,6 +977,7 @@ impl App {
         ui.add_space(10.0);
 
         theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.label(RichText::new("Hotkeys").color(GOLD));
             ui.label(theme::dim("„Ändern“ klicken und die gewünschte Tastenkombination drücken (Esc bricht ab).").small());
             ui.add_space(4.0);
@@ -1061,12 +1063,13 @@ impl App {
             }
         }
 
-        egui::Grid::new("hotkeys").num_columns(4).spacing([14.0, 6.0]).min_row_height(30.0).show(ui, |ui| {
+        egui::Grid::new("hotkeys").num_columns(4).spacing([14.0, 6.0]).min_row_height(34.0).show(ui, |ui| {
             for (i, (name, hint)) in ROWS.iter().enumerate() {
                 ui.vertical(|ui| {
+                    ui.set_min_width(190.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(RichText::new(*name).color(TEXT));
-                    ui.label(theme::dim(*hint).small());
+                    ui.add(egui::Label::new(RichText::new(*name).color(TEXT)).extend());
+                    ui.add(egui::Label::new(theme::dim(*hint).small()).extend());
                 });
 
                 let recording = self.hk_record.is_some_and(|(r, _)| r == i);
@@ -1096,7 +1099,8 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(10, 4))
                     .show(ui, |ui| {
                         ui.set_min_width(190.0);
-                        ui.label(RichText::new(text).color(color).monospace());
+                        ui.set_max_height(20.0);
+                        ui.add(egui::Label::new(RichText::new(text).color(color).monospace()).extend());
                     })
                     .response
                     .interact(Sense::click());
