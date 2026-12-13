@@ -16,6 +16,10 @@ Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was i
 ### Price Checker
 - Korrigiert: Bei Uniques wird der poe.ninja-Preis der passenden Basis-Variante verwendet
 
+### Hotkeys
+- Korrigiert: Beim Aufnehmen eines Hotkeys wurden manchmal nur Ctrl/Shift erkannt, die eigentliche Taste (z. B. M) aber nicht
+- Die Hotkey-Erkennung bleibt zuverlässig aktiv, auch nachdem Windows sie bei hoher Last (z. B. beim Laden des Spiels) abgeschaltet hat oder andere Programme wie Discord eigene Tastenkürzel registrieren
+
 ### Trade-Limit im Blick
 - Die App liest die Limits der offiziellen Trade-Seite bei jeder Antwort mit (z. B. 5 Suchen pro 10 s, 15 pro Minute, 30 pro 5 Minuten – pro IP, dein Browser zählt mit)
 - Kurz vor einem Limit wartet sie ein paar Sekunden („Trade-Limit: warte 6 s …“), statt sich bis zu 30 Minuten sperren zu lassen

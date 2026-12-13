@@ -1045,6 +1045,30 @@ impl App {
             }
         }
 
+        // fallback: the dashboard has the focus while recording, so egui sees the key if the hook missed it
+        if self.hk_record.is_some() {
+            let pressed = ui.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    egui::Event::Key { key, pressed: true, modifiers, repeat: false, .. } if *key != egui::Key::Escape => {
+                        let mut s = String::new();
+                        for (on, m) in [(modifiers.ctrl, "Ctrl+"), (modifiers.shift, "Shift+"), (modifiers.alt, "Alt+")] {
+                            if on {
+                                s.push_str(m);
+                            }
+                        }
+                        s.push_str(key.name());
+                        Some(s)
+                    }
+                    _ => None,
+                })
+            });
+            // validation (e.g. "letters need Ctrl") happens below, like for keys from the hook
+            if let Some(hk) = pressed.and_then(|s| Hotkey::parse_keys(&s).ok()) {
+                log::info!("hotkey recorded via window input: {}", hk.display());
+                hotkeys::offer_recorded(hk);
+            }
+        }
+
         // a key was captured by the keyboard hook
         if let Some((row, started)) = self.hk_record {
             match hotkeys::take_recorded() {

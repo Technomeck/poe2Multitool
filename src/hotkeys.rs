@@ -74,6 +74,13 @@ const KEY_NAMES: &[(&str, u32)] = &[
 impl Hotkey {
     /// Parses strings like "Ctrl+Shift+F5", "F9", "Ctrl+E", "Ctrl+Shift+CapsLock".
     pub fn parse(s: &str) -> Result<Self, String> {
+        let hk = Self::parse_keys(s)?;
+        hk.validate()?;
+        Ok(hk)
+    }
+
+    /// Like `parse`, without the rules of `validate`.
+    pub fn parse_keys(s: &str) -> Result<Self, String> {
         let mut hk = Hotkey { ctrl: false, shift: false, alt: false, vk: 0 };
         let parts: Vec<&str> = s.split('+').map(str::trim).filter(|p| !p.is_empty()).collect();
         if parts.is_empty() {
@@ -90,7 +97,6 @@ impl Hotkey {
                 _ => return Err(format!("Unbekannter Modifier \"{part}\"")),
             }
         }
-        hk.validate()?;
         Ok(hk)
     }
 
@@ -226,6 +232,15 @@ fn now_ms() -> u64 {
     EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
 }
 
+/// A key press seen by the app window itself (fallback if the hook did not get it).
+pub fn offer_recorded(hk: Hotkey) {
+    if let Some(st) = STATE.get() {
+        if st.recording.swap(false, Ordering::Relaxed) {
+            *st.recorded.lock().unwrap() = Some(Recorded::Key(hk));
+        }
+    }
+}
+
 /// The captured key, once (afterwards recording is over).
 pub fn take_recorded() -> Option<Recorded> {
     STATE.get().and_then(|st| st.recorded.lock().unwrap().take())
@@ -261,6 +276,9 @@ struct HookState {
 
 static STATE: OnceLock<HookState> = OnceLock::new();
 
+/// How often the keyboard hook is re-installed.
+const REHOOK_MS: u32 = 15_000;
+
 /// Installs the keyboard hook. Matching hotkeys are sent through `tx`.
 pub fn start(tx: Sender<Action>) {
     let _ = STATE.set(HookState {
@@ -276,14 +294,29 @@ pub fn start(tx: Sender<Action>) {
     std::thread::Builder::new()
         .name("keyboard-hook".into())
         .spawn(|| unsafe {
-            let module = GetModuleHandleW(None).ok();
-            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), module.map(|m| HINSTANCE(m.0)), 0);
-            if let Err(e) = &hook {
-                log::error!("keyboard hook failed: {e}");
-                return;
-            }
+            let module = GetModuleHandleW(None).ok().map(|m| HINSTANCE(m.0));
+            let install = || SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), module, 0);
+            let mut hook = match install() {
+                Ok(h) => h,
+                Err(e) => {
+                    log::error!("keyboard hook failed: {e}");
+                    return;
+                }
+            };
+            // Windows silently removes a low-level hook that once answered too slowly (e.g. while the
+            // PC is busy loading the game), and tools installed later (Discord, overlays) get the keys
+            // first. Re-installing it regularly fixes both; it takes a few microseconds.
+            let _ = SetTimer(None, 0, REHOOK_MS, None);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_TIMER {
+                    let _ = UnhookWindowsHookEx(hook);
+                    match install() {
+                        Ok(h) => hook = h,
+                        Err(e) => log::error!("keyboard hook re-install failed: {e}"),
+                    }
+                    continue;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -354,9 +387,8 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                         let (ctrl, shift, alt) = held_modifiers();
                         Recorded::Key(Hotkey { ctrl, shift, alt, vk })
                     };
-                    if let Ok(mut r) = st.recorded.try_lock() {
-                        *r = Some(rec);
-                    }
+                    log::info!("hotkey recorded via keyboard hook: {rec:?}");
+                    *st.recorded.lock().unwrap() = Some(rec);
                     st.recording.store(false, Ordering::Relaxed);
                     slot.store(true, Ordering::Relaxed);
                     return LRESULT(1);
