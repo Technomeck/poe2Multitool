@@ -1,0 +1,107 @@
+#![windows_subsystem = "windows"]
+
+mod app;
+mod capture;
+mod controller;
+mod economy;
+mod gamedata;
+mod hotkeys;
+mod http;
+mod icon;
+mod icons;
+mod item;
+mod logger;
+mod ocr;
+mod ritual;
+mod runes;
+mod settings;
+mod theme;
+mod trade;
+mod updater;
+mod win;
+
+use eframe::egui;
+
+fn main() -> eframe::Result<()> {
+    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes> <screenshot> <report.txt>
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() == 5 && args[1] == "--test-scan" {
+        let report = test_scan(&args[2], &args[3]).unwrap_or_else(|e| format!("FEHLER: {e}"));
+        let _ = std::fs::write(&args[4], report);
+        return Ok(());
+    }
+
+    logger::init();
+    log::info!("PoE2 MultiTool v{} starting", updater::VERSION);
+
+    if !win::acquire_single_instance() {
+        // the running instance shows its dashboard
+        return Ok(());
+    }
+
+    let settings = settings::Settings::load();
+    let (w, h) = controller::View::Dashboard.size();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(app::WINDOW_TITLE)
+            .with_inner_size([w, h])
+            .with_min_inner_size([360.0, 240.0])
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_icon(theme::app_icon()),
+        renderer: eframe::Renderer::Glow,
+        vsync: true,
+        centered: true,
+        ..Default::default()
+    };
+    eframe::run_native(app::WINDOW_TITLE, options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, settings)))))
+}
+
+/// Runs a scanner on a saved screenshot and returns a text report (uses the cached prices).
+fn test_scan(kind: &str, path: &str) -> Result<String, String> {
+    use std::fmt::Write;
+    let rgba = image::open(path).map_err(|e| e.to_string())?.to_rgba8();
+    let mut bgra = rgba.as_raw().clone();
+    for p in bgra.chunks_exact_mut(4) {
+        p.swap(0, 2);
+    }
+    let img = capture::Image { w: rgba.width(), h: rgba.height(), bgra };
+    let league = settings::Settings::load().league;
+    let eco = economy::Economy::load_cached_any(&league).ok_or("keine gecachten Preise – App einmal normal starten")?;
+    let mut out = String::new();
+    let _ = writeln!(out, "{kind} scan of {path} ({}x{}), league {league}", img.w, img.h);
+    match kind {
+        "runes" => {
+            let r = runes::scan(&img, (0, 0), &eco)?;
+            let _ = writeln!(out, "title found: {}, text right edge: {}", r.found_title, r.text_right);
+            for l in &r.debug_lines {
+                let _ = writeln!(out, "  ocr {l}");
+            }
+            for row in r.rows {
+                let _ = writeln!(
+                    out,
+                    "y={:4} h={:2}  {}x '{}' -> {} = {}",
+                    row.y,
+                    row.h,
+                    row.qty,
+                    row.ocr_name,
+                    row.item.as_ref().map_or("-".into(), |i| i.name.clone()),
+                    row.value_div.map_or("-".into(), |v| eco.format(v))
+                );
+            }
+        }
+        "ritual" => {
+            let db = ritual::icon_db(&eco, |_, _| {})?;
+            let r = ritual::scan(&img, (0, 0), &db)?;
+            let _ = writeln!(out, "title found: {}, grid {:?}", r.found_title, r.grid);
+            for d in r.detections {
+                let _ = writeln!(out, "cell ({},{}) {}x{}:", d.col, d.row, d.w, d.h);
+                for (c, s) in &d.matches {
+                    let _ = writeln!(out, "    {s:5.1}%  {} ({}) {}", c.name, c.category, eco.format(c.div));
+                }
+            }
+        }
+        _ => return Err("Art muss ritual oder runes sein".into()),
+    }
+    Ok(out)
+}
