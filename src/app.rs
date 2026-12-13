@@ -19,7 +19,14 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const WINDOW_TITLE: &str = "PoE2 MultiTool";
+/// "PoE2 MultiTool", or "PoE2 MultiTool BETA memmo" for an RC build (so testers see which one runs).
+pub fn window_title() -> &'static str {
+    static TITLE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| match updater::RC {
+        Some(rc) => format!("PoE2 MultiTool BETA {rc}"),
+        None => "PoE2 MultiTool".into(),
+    });
+    &TITLE
+}
 
 thread_local! {
     /// The tray icon lives on the UI thread; kept here so the tray "Beenden" handler can remove it.
@@ -107,8 +114,7 @@ pub struct App {
     ritual_progress: Option<(usize, usize)>,
     /// value currency of the Ritual overlay ("divine" / "exalted" / "chaos")
     ritual_unit: &'static str,
-    /// trade asking prices per unique name (None = search running)
-    ritual_asks: std::collections::HashMap<String, Option<Result<trade::Ask, String>>>,
+
     runes: Option<(Result<crate::runes::RuneScan, String>, win::Rect)>,
     scan_note: Option<(View, String)>,
     leagues: Vec<String>,
@@ -206,7 +212,7 @@ impl App {
             ritual: None,
             ritual_progress: None,
             ritual_unit: "exalted",
-            ritual_asks: Default::default(),
+
             runes: None,
             scan_note: None,
             leagues: Vec::new(),
@@ -290,15 +296,11 @@ impl App {
                 Msg::Runes(r, rect) => self.runes = Some((r, rect)),
                 Msg::RitualProgress(d, t) => self.ritual_progress = Some((d, t)),
                 Msg::Ritual(r) => {
-                    if let Ok(res) = &r {
-                        self.fetch_ritual_asks(res);
-                    }
+
                     self.ritual = Some(r);
                     self.ritual_progress = None;
                 }
-                Msg::RitualAsk { name, result } => {
-                    self.ritual_asks.insert(name, Some(result));
-                }
+
                 Msg::ScanNote(v, s) => self.scan_note = Some((v, s)),
                 Msg::Leagues(list) => {
                     self.leagues = list;
@@ -515,7 +517,7 @@ impl App {
     }
 
     fn ui_dashboard(&mut self, ui: &mut egui::Ui) {
-        self.title_bar(ui, WINDOW_TITLE, false);
+        self.title_bar(ui, window_title(), false);
 
         egui::TopBottomPanel::bottom("status")
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(12, 5)))
@@ -923,7 +925,14 @@ impl App {
                     }
                 });
             });
-            if updater::REPO.is_none() {
+            if let Some(rc) = updater::RC {
+                ui.label(
+                    theme::dim(format!(
+                        "BETA „{rc}“ (Release Candidate) zum Testen: läuft neben der normalen App, mit eigenen Einstellungen, ohne Auto-Update."
+                    ))
+                    .small(),
+                );
+            } else if updater::REPO.is_none() {
                 ui.label(theme::dim("Lokaler Entwickler-Build: Auto-Update ist nur in Release-Builds aktiv.").small());
             }
             if let Some(s) = &self.update_status {
@@ -1634,10 +1643,11 @@ impl App {
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(RichText::new("Wie kommen die Werte zustande?").color(MAGIC).small().underline()).on_hover_text(
-                            "Preis (gold): für Uniques der Live-Preis von der Trade-Seite – unter den 10 günstigsten Sofortkauf-Angeboten \
-                             der häufigste Preis, also das, was du dafür gerade realistisch bekommst. Solange die Abfrage läuft oder nichts findet, \
-                             steht dort die Schätzung von poe.ninja (klein darunter markiert). Omens: Kurs am Currency Exchange (poe.ninja).\n\n\
-                             Sortierung und goldene Hervorhebung richten sich nach diesem Preis.\n\n\
+                            "Preis (gold): Schätzung von poe.ninja. Uniques gibt es oft auf mehreren Basen (normal, Runeforged, Runemastered), \
+                             die im Favours-Fenster gleich aussehen – dann steht dort die Spanne von der günstigsten bis zur teuersten Variante. \
+                             Omens: Kurs am Currency Exchange.\n\n\
+                             Sortiert und golden hervorgehoben wird nach dem unteren Wert, damit nichts teurer aussieht, als es sicher ist.\n\n\
+                             „Trade“ öffnet die aktuellen Angebote auf der Trade-Seite (ohne das Trade-Limit der App zu belasten).\n\n\
                              Prozent: wie sicher das Item im Favours-Fenster am Bild erkannt wurde (nicht der Preis).",
                         );
                     });
@@ -1645,8 +1655,8 @@ impl App {
                 ui.add_space(2.0);
                 let mut dets: Vec<&crate::ritual::Detection> = res.detections.iter().collect();
                 dets.sort_by(|a, b| {
-                    let va = self.ritual_value(a, eco.as_deref()).map_or(0.0, |v| v.0);
-                    let vb = self.ritual_value(b, eco.as_deref()).map_or(0.0, |v| v.0);
+                    let va = self.ritual_value(a, eco.as_deref()).map_or(0.0, |v| v.0 + v.1 * 1e-6);
+                    let vb = self.ritual_value(b, eco.as_deref()).map_or(0.0, |v| v.0 + v.1 * 1e-6);
                     vb.partial_cmp(&va).unwrap_or(std::cmp::Ordering::Equal)
                 });
                 for d in dets {
@@ -1667,44 +1677,20 @@ impl App {
         }
     }
 
-    /// Looks up on the trade site what the detected uniques are usually listed for (one after another).
-    fn fetch_ritual_asks(&mut self, res: &crate::ritual::ScanResult) {
-        let eco = self.eco();
-        let mut todo = Vec::new();
-        for d in &res.detections {
-            let Some((c, _)) = d.best() else { continue };
-            if d.uncertain() || c.category == "Ritual" || self.ritual_asks.get(&c.name).is_some_and(|a| !matches!(a, Some(Err(_)))) {
-                continue;
-            }
-            let base = eco.as_ref().and_then(|e| e.find(&c.name)).map(|p| p.base_type.clone()).unwrap_or_default();
-            self.ritual_asks.insert(c.name.clone(), None);
-            todo.push((c.name.clone(), base));
-        }
-        if todo.is_empty() {
-            return;
-        }
-        let league = self.sh.settings().league;
-        let sh = self.sh.clone();
-        std::thread::spawn(move || {
-            for (name, base) in todo {
-                let result = trade::unique_ask(&league, &name, &base);
-                sh.send(Msg::RitualAsk { name, result });
-            }
-        });
-    }
-
-    /// Value of a detected reward in divines: the live trade price ("meist eingestellt für") when known,
-    /// else the poe.ninja estimate. The bool says whether it is the trade price.
-    fn ritual_value(&self, d: &crate::ritual::Detection, eco: Option<&EconomyData>) -> Option<(f64, bool)> {
+    /// Value range of a detected reward in divines (poe.ninja): uniques that exist on several bases
+    /// (normal / Runeforged / Runemastered) look identical, so cheapest..most expensive variant.
+    fn ritual_value(&self, d: &crate::ritual::Detection, eco: Option<&EconomyData>) -> Option<(f64, f64)> {
         let (best, _) = d.best()?;
-        if !d.uncertain() {
-            if let (Some(Some(Ok(ask))), Some(e)) = (self.ritual_asks.get(&best.name), eco) {
-                if let Some(div) = ask.common.as_ref().and_then(|(amount, cur, _, _)| trade::currency_to_div(e, cur, *amount)) {
-                    return Some((div, true));
-                }
-            }
+        let vals: Vec<f64> = match eco {
+            Some(e) if best.category != "Ritual" => e.variants(&best.name).iter().map(|v| v.div).collect(),
+            _ => Vec::new(),
+        };
+        if vals.is_empty() {
+            return Some((best.div, best.div));
         }
-        Some((best.div, false))
+        let lo = vals.iter().cloned().fold(f64::MAX, f64::min);
+        let hi = vals.iter().cloned().fold(f64::MIN, f64::max);
+        Some((lo, hi))
     }
 
     fn ritual_row(&self, ui: &mut egui::Ui, d: &crate::ritual::Detection, eco: Option<&EconomyData>, threshold: f32) {
@@ -1713,11 +1699,12 @@ impl App {
             return;
         };
         let uncertain = d.uncertain();
-        let (value, from_trade) = self.ritual_value(d, eco).unwrap_or((best.div, false));
-        let ex = eco.map_or(0.0, |e| e.to_ex(value));
-        let hot = !uncertain && ex >= threshold as f64;
+        let (lo, hi) = self.ritual_value(d, eco).unwrap_or((best.div, best.div));
+        // highlighted only if even the cheapest variant is worth it
+        let hot = !uncertain && eco.map_or(0.0, |e| e.to_ex(lo)) >= threshold as f64;
         let unit = self.ritual_unit;
         let league = self.sh.settings().league;
+        let omen = best.category == "Ritual";
         let frame = egui::Frame::new()
             .fill(if hot { Color32::from_rgb(52, 42, 22) } else { BG_RAISED })
             .stroke(Stroke::new(1.0_f32, if hot { GOLD } else { BORDER }))
@@ -1730,128 +1717,78 @@ impl App {
                 ui.vertical(|ui| {
                     let title = if uncertain { format!("Möglich: {}", best.name) } else { best.name.clone() };
                     ui.label(RichText::new(title).color(if hot { GOLD_BRIGHT } else { TEXT }).strong());
-                    let kind = if best.category == "Ritual" { "Omen" } else { "Unique" };
-                    ui.label(theme::dim(kind).small());
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.label(theme::dim(if omen { "Omen" } else { "Unique" }).small());
+                        if !omen && !uncertain {
+                            // a share link needs no API request, so it never touches the trade limit
+                            let q = serde_json::json!({
+                                "status": { "option": "securable" },
+                                "name": best.name,
+                                "stats": [{ "type": "and", "filters": [] }],
+                            });
+                            if ui.small_button("Trade").on_hover_text("Angebote auf der Trade-Seite öffnen (Sofortkauf)").clicked() {
+                                win::open_url(&trade::query_link(&league, &q));
+                            }
+                        }
+                    });
                     if uncertain && d.matches.len() > 1 {
                         let names: Vec<&str> = d.matches.iter().map(|m| m.0.name.as_str()).collect();
                         ui.label(RichText::new(format!("Unsicher. Möglich: {}", names.join(", "))).color(MAGIC).small());
                     }
                     // the same unique on special bases looks identical but is priced separately
-                    if let Some(e) = eco.filter(|_| best.category != "Ritual") {
+                    if let Some(e) = eco.filter(|_| !omen) {
                         let vars = e.variants(&best.name);
                         if vars.len() > 1 {
-                            let rate = match unit {
-                                "divine" => 1.0,
-                                "chaos" => e.chaos_per_div,
-                                _ => e.ex_per_div,
-                            };
-                            let short = trade::currency_name(unit).map_or(unit, |n| n.split(' ').next().unwrap_or(n));
-                            let others: Vec<String> = vars[1..]
+                            let rate = unit_rate(e, unit);
+                            let short = unit_short(unit);
+                            let list: Vec<String> = vars
                                 .iter()
                                 .map(|v| {
-                                    let kind = v.base_type.split(' ').next().unwrap_or(&v.base_type);
+                                    let kind = if v.base_type.starts_with("Rune") { v.base_type.split(' ').next().unwrap_or("") } else { "normal" };
                                     format!("{kind} {} {short}", fmt_rate(v.div * rate))
                                 })
                                 .collect();
-                            ui.label(RichText::new(format!("Varianten: {}", others.join(" · "))).color(TEXT_DIM).small()).on_hover_text(format!(
-                                "Dieses Unique gibt es auf mehreren Basen, die im Favours-Fenster gleich aussehen.\nDer Preis oben gilt für die normale Basis ({}).\nWelche Basis es ist, zeigt der Price Check: Maus aufs Item + {}.",
-                                vars[0].base_type,
+                            ui.label(RichText::new(list.join(" · ")).color(TEXT_DIM).small()).on_hover_text(format!(
+                                "Dieses Unique gibt es auf {} Basen, die im Favours-Fenster gleich aussehen – daher die Spanne.\n\
+                                 Welche Basis es ist, zeigt der Price Check: Maus aufs Item + {}.",
+                                vars.len(),
                                 self.sh.settings().hotkeys.price_check
                             ));
                         }
-                    }
-                    // what sellers usually ask on the trade site
-                    if best.category != "Ritual" && !uncertain {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 3.0;
-                            match self.ritual_asks.get(&best.name) {
-                                Some(None) => {
-                                    ui.add(egui::Spinner::new().size(10.0));
-                                    let text = match crate::ratelimit::waiting_secs() {
-                                        Some(s) => format!("Suche Angebote… (Trade-Limit, {s} s)"),
-                                        None => "Suche Angebote…".to_string(),
-                                    };
-                                    ui.label(theme::dim(text).small());
-                                    ui.ctx().request_repaint_after(Duration::from_millis(500));
-                                }
-                                Some(Some(Ok(ask))) => match &ask.common {
-                                    Some((amount, cur, count, considered)) => {
-                                        let r = ui.label(theme::dim("Meist eingestellt für").small());
-                                        ui.label(RichText::new(format!("{} ×", fmt_amount(*amount))).color(TEXT).small());
-                                        currency_icon_or_text(ui, &self.icons, eco, cur, 14.0);
-                                        let name = trade::currency_name(cur).unwrap_or(cur);
-                                        ui.label(RichText::new(name).color(TEXT).small());
-                                        let tip = format!(
-                                            "Trade-Seite, nur Sofortkauf (Instant Buyout):\n{count} der {considered} günstigsten Angebote kosten genau {} × {name}.{}\nInsgesamt {} Angebote.",
-                                            fmt_amount(*amount),
-                                            ask.cheapest
-                                                .as_ref()
-                                                .map(|(a, c)| format!("\nGünstigstes Angebot: {} × {}", fmt_amount(*a), trade::currency_name(c).unwrap_or(c)))
-                                                .unwrap_or_default(),
-                                            ask.total
-                                        );
-                                        r.on_hover_text(tip);
-                                        if ui.small_button("Trade").on_hover_text("Diese Suche auf der Trade-Seite öffnen").clicked() {
-                                            win::open_url(&trade::trade_url(&league, &ask.search_id));
-                                        }
-                                    }
-                                    None => {
-                                        ui.label(theme::dim("Keine Sofortkauf-Angebote gefunden").small());
-                                    }
-                                },
-                                Some(Some(Err(e))) => {
-                                    ui.label(RichText::new("Trade-Suche fehlgeschlagen").color(BAD).small()).on_hover_text(e);
-                                }
-                                None => {}
-                            }
-                        });
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.vertical(|ui| {
                         if let Some(e) = eco {
-                            let rate = match unit {
-                                "divine" => 1.0,
-                                "chaos" => e.chaos_per_div,
-                                _ => e.ex_per_div,
-                            };
+                            let rate = unit_rate(e, unit);
+                            let text = if (hi - lo).abs() < 1e-9 { fmt_rate(lo * rate) } else { format!("{} – {}", fmt_rate(lo * rate), fmt_rate(hi * rate)) };
                             let r = ui
                                 .horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 3.0;
-                                    ui.label(RichText::new(fmt_rate(value * rate)).color(if hot { GOLD_BRIGHT } else { GOLD }).size(16.0).strong());
+                                    ui.label(RichText::new(text).color(if hot { GOLD_BRIGHT } else { GOLD }).size(16.0).strong());
                                     currency_icon_or_text(ui, &self.icons, eco, unit, 20.0);
                                 })
                                 .response;
-                            let short = trade::currency_name(unit).map_or(unit, |n| n.split(' ').next().unwrap_or(n));
-                            let ninja_listings = e.find(&best.name).map_or(0, |p| p.listings);
-                            let ninja_src = if best.category == "Ritual" {
-                                "poe.ninja: aktueller Kurs am Currency Exchange (Omens werden dort gehandelt).".to_string()
+                            let listings: u32 = e.variants(&best.name).iter().map(|v| v.listings).sum();
+                            let src = if omen {
+                                "poe.ninja: aktueller Kurs am Currency Exchange.".to_string()
                             } else {
-                                format!("poe.ninja: Schätzung aus den Angeboten auf der Trade-Seite ({ninja_listings} Angebote). Liegt bei billigen Uniques oft zu hoch, weil viele zu teuer eingestellt und nie verkauft werden.")
-                            };
-                            let tip = if from_trade {
                                 format!(
-                                    "Live-Preis von der Trade-Seite: der häufigste Preis unter den 10 günstigsten Sofortkauf-Angeboten – das, was du dafür gerade realistisch bekommst.\n\nZum Vergleich {ninja_src}\n= {} {short}",
-                                    fmt_rate(best.div * rate)
+                                    "poe.ninja: Preisschätzung aus den Angeboten auf der Trade-Seite ({listings} Angebote). \
+                                     Rolls sind nicht berücksichtigt.\nBei günstigen Uniques liegt die Schätzung oft über dem, was sie wirklich bringen – \
+                                     „Trade“ zeigt die aktuellen Angebote."
                                 )
-                            } else {
-                                format!("{ninja_src}\n\nRolls sind nicht berücksichtigt: gute Rolls können deutlich mehr wert sein.")
                             };
                             r.on_hover_text(format!(
-                                "{tip}\n\nWert oben = {} div · {} ex · {} chaos",
-                                fmt_rate(value),
-                                fmt_rate(value * e.ex_per_div),
-                                fmt_rate(value * e.chaos_per_div)
+                                "{src}\n\n= {} div · {} ex · {} chaos",
+                                range_text(lo, hi, 1.0),
+                                range_text(lo, hi, e.ex_per_div),
+                                range_text(lo, hi, e.chaos_per_div)
                             ));
-                            let sub = if from_trade {
-                                format!("Trade · ninja {} {short}", fmt_rate(best.div * rate))
-                            } else if best.category == "Ritual" {
-                                "poe.ninja".to_string()
-                            } else {
-                                "Schätzung (poe.ninja)".to_string()
-                            };
-                            ui.label(RichText::new(sub).color(TEXT_DIM).size(10.0));
-                        }                        let col = if *conf >= 70.0 { GOOD } else if *conf >= 55.0 { GOLD } else { BAD };
+                            ui.label(RichText::new("poe.ninja").color(TEXT_DIM).size(10.0));
+                        }
+                        let col = if *conf >= 70.0 { GOOD } else if *conf >= 55.0 { GOLD } else { BAD };
                         ui.label(RichText::new(format!("{conf:.0} % sicher")).color(col).small()).on_hover_text(format!(
                             "Erkennungssicherheit: Wie genau das Bild im Favours-Fenster ({}×{} Felder) mit dem offiziellen Icon übereinstimmt.\nAb 70 % sicher · 55–70 % bitte prüfen · unter 55 % unsicher.\nDer Prozentwert sagt nichts über den Preis aus.",
                             d.w, d.h
@@ -1862,7 +1799,6 @@ impl App {
         });
         ui.add_space(4.0);
     }
-
     /// Transparent strip next to the Runeshape panel: one value badge per reward row.
     fn ui_rune_strip(&mut self, ui: &mut egui::Ui, scan: &crate::runes::RuneScan, rect: win::Rect) {
         let ppp = ui.ctx().pixels_per_point();
@@ -2255,6 +2191,29 @@ fn kebab(s: &str) -> String {
     out
 }
 
+/// Divines -> chosen value currency.
+fn unit_rate(e: &EconomyData, unit: &str) -> f64 {
+    match unit {
+        "divine" => 1.0,
+        "chaos" => e.chaos_per_div,
+        _ => e.ex_per_div,
+    }
+}
+
+/// "exalted" -> "Exalted"
+fn unit_short(unit: &str) -> &str {
+    trade::currency_name(unit).map_or(unit, |n| n.split(' ').next().unwrap_or(n))
+}
+
+/// "1.2 – 9.5" (or one number if both are the same), values in divines times `rate`.
+fn range_text(lo: f64, hi: f64, rate: f64) -> String {
+    if (hi - lo).abs() < 1e-9 {
+        fmt_rate(lo * rate)
+    } else {
+        format!("{} – {}", fmt_rate(lo * rate), fmt_rate(hi * rate))
+    }
+}
+
 /// Number formatting for exchange rates: more decimals for small values.
 fn fmt_rate(v: f64) -> String {
     let a = v.abs();
@@ -2345,7 +2304,7 @@ fn build_tray(sh: Arc<Shared>) -> Option<tray_icon::TrayIcon> {
     let icon = Icon::from_rgba(crate::icon::icon_rgba(32), 32, 32).ok()?;
     TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("PoE2 MultiTool")
+        .with_tooltip(window_title())
         .with_icon(icon)
         .build()
         .map_err(|e| log::warn!("tray: {e}"))

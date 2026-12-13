@@ -3,6 +3,13 @@
 Neueste Version oben. Der Abschnitt einer Version wird beim Release automatisch zur
 Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was ist neu“.
 
+## 0.1.7 – 2026-12-14
+
+### Ritual Loot
+- Uniques werden wieder mit poe.ninja bewertet, ohne Live-Abfragen der Trade-Seite – so bleibt das Trade-Limit für deine Price Checks frei
+- Gibt es ein Unique auf mehreren Basen (normal, Runeforged, Runemastered), steht dort die Spanne von der günstigsten bis zur teuersten Variante, z. B. „11 – 103 ex“, darunter die einzelnen Varianten
+- Sortierung und goldene Hervorhebung richten sich nach dem unteren Wert
+- Neuer Button „Trade“ öffnet die aktuellen Angebote auf der Trade-Seite (zählt nicht gegen das Trade-Limit der App)
 ## 0.1.6 – 2026-12-13
 
 ### Ritual Loot

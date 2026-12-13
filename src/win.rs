@@ -338,15 +338,20 @@ pub fn open_url(url: &str) {
 // Single instance: the second start signals the running one to show its dashboard.
 // ---------------------------------------------------------------------------------------------
 
-const MUTEX_NAME: PCWSTR = w!("Local\\PoE2MultiTool_SingleInstance");
-const EVENT_NAME: PCWSTR = w!("Local\\PoE2MultiTool_ShowDashboard");
+/// Names of the single-instance objects; an RC build has its own, so it can run next to the normal app.
+fn instance_object(kind: &str) -> HSTRING {
+    match crate::updater::RC {
+        Some(rc) => HSTRING::from(format!("Local\\PoE2MultiTool_BETA_{rc}_{kind}")),
+        None => HSTRING::from(format!("Local\\PoE2MultiTool_{kind}")),
+    }
+}
 
 /// Returns false if another instance is already running (and signals it).
 pub fn acquire_single_instance() -> bool {
     unsafe {
-        let m = CreateMutexW(None, true, MUTEX_NAME);
+        let m = CreateMutexW(None, true, &instance_object("SingleInstance"));
         if m.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, EVENT_NAME) {
+            if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, &instance_object("ShowDashboard")) {
                 let _ = SetEvent(ev);
                 let _ = CloseHandle(ev);
             }
@@ -363,7 +368,7 @@ pub fn spawn_activation_listener(on_signal: impl Fn() + Send + 'static) {
     std::thread::Builder::new()
         .name("activation".into())
         .spawn(move || unsafe {
-            let Ok(ev) = CreateEventW(None, false, false, EVENT_NAME) else { return };
+            let Ok(ev) = CreateEventW(None, false, false, &instance_object("ShowDashboard")) else { return };
             loop {
                 if WaitForSingleObject(ev, INFINITE) == WAIT_OBJECT_0 {
                     on_signal();

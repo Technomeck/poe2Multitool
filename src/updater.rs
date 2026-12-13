@@ -10,13 +10,26 @@ use serde::Deserialize;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
+/// Release-candidate builds (build-rc.ps1): the RC's name, e.g. "memmo" for 0.1.7-memmo.rc.
+/// An RC installs next to the normal app, has its own data folder and never auto-updates.
+pub const RC: Option<&str> = option_env!("POE2MT_RC");
+
 /// "owner/repo" - set automatically by GitHub Actions (GITHUB_REPOSITORY) or by build.ps1 (POE2MT_REPO).
-pub const REPO: Option<&str> = match option_env!("POE2MT_REPO") {
-    Some(r) => Some(r),
-    None => option_env!("GITHUB_REPOSITORY"),
+/// None for RC builds: the normal release would otherwise be offered and installed as an update.
+pub const REPO: Option<&str> = if RC.is_some() {
+    None
+} else {
+    match option_env!("POE2MT_REPO") {
+        Some(r) => Some(r),
+        None => option_env!("GITHUB_REPOSITORY"),
+    }
 };
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Cargo.toml's version, or the RC version (e.g. "0.1.7-memmo.rc") set by build-rc.ps1.
+pub const VERSION: &str = match option_env!("POE2MT_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 #[derive(Clone, Debug)]
 pub struct UpdateInfo {

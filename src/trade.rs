@@ -495,34 +495,6 @@ fn estimate_divs(mut vals: Vec<f64>) -> Option<f64> {
 
 /// The usual asking price among the cheapest listings: most frequent (amount, currency),
 /// ties go to the cheaper one. Returns (amount, currency, count, considered).
-/// What sellers currently ask for a unique (cheapest Instant-Buyout listings on the trade site).
-#[derive(Clone, Debug)]
-pub struct Ask {
-    /// most frequent (amount, currency, count, considered) among the cheapest listings
-    pub common: Option<(f64, String, usize, usize)>,
-    pub cheapest: Option<(f64, String)>,
-    pub total: u32,
-    pub search_id: String,
-}
-
-pub fn unique_ask(league: &str, name: &str, base: &str) -> Result<Ask, String> {
-    let mut q = json!({
-        "status": { "option": "securable" },
-        "name": name,
-        "stats": [{ "type": "and", "filters": [] }],
-    });
-    if !base.is_empty() {
-        q["type"] = json!(base);
-    }
-    let r = search_prio(league, q, None, Priority::Low)?;
-    Ok(Ask {
-        common: common_ask(&r.listings),
-        cheapest: r.listings.first().map(|l| (l.amount, l.currency.clone())),
-        total: r.total,
-        search_id: r.search_id,
-    })
-}
-
 pub fn common_ask(listings: &[Listing]) -> Option<(f64, String, usize, usize)> {
     let cheap: Vec<&Listing> = listings.iter().take(10).collect();
     let mut groups: Vec<(f64, &str, usize)> = Vec::new();
@@ -621,15 +593,6 @@ mod tests {
         let q = build_query(&it, &[], &[], "securable", true);
         assert_eq!(q["type"], "Ruby Ring");
         assert!(q["filters"].get("type_filters").is_none());
-    }
-
-    #[test]
-    #[ignore]
-    fn live_unique_ask() {
-        for (n, b) in [("Hrimnor's Hymn", ""), ("Waveshaper", ""), ("Birthright Buckle", "")] {
-            let a = unique_ask("Conquerors of Wraeclast", n, b).expect("ask");
-            println!("{n}: total={} common={:?} cheapest={:?}", a.total, a.common, a.cheapest);
-        }
     }
 
     #[test]

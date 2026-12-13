@@ -1,10 +1,25 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// %APPDATA%\PoE2MultiTool (created on demand).
+/// %APPDATA%\PoE2MultiTool (created on demand); %APPDATA%\PoE2MultiTool-BETA-<name> for an RC build,
+/// so testing an RC never changes the normal app's settings.
 pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let dir = base.join("PoE2MultiTool");
+    let normal = base.join("PoE2MultiTool");
+    let dir = match crate::updater::RC {
+        Some(rc) => {
+            let dir = base.join(format!("PoE2MultiTool-BETA-{rc}"));
+            if !dir.exists() {
+                // first start of this RC: take over the normal app's settings and window positions
+                let _ = std::fs::create_dir_all(&dir);
+                for f in ["settings.json", "windows.json"] {
+                    let _ = std::fs::copy(normal.join(f), dir.join(f));
+                }
+            }
+            dir
+        }
+        None => normal,
+    };
     let _ = std::fs::create_dir_all(&dir);
     dir
 }

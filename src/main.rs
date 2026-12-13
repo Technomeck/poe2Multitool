@@ -44,7 +44,7 @@ fn main() -> eframe::Result<()> {
     let (w, h) = controller::View::Dashboard.size();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(app::WINDOW_TITLE)
+            .with_title(app::window_title())
             .with_inner_size([w, h])
             .with_min_inner_size([360.0, 240.0])
             .with_decorations(false)
@@ -55,7 +55,7 @@ fn main() -> eframe::Result<()> {
         centered: true,
         ..Default::default()
     };
-    eframe::run_native(app::WINDOW_TITLE, options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, settings)))))
+    eframe::run_native(app::window_title(), options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, settings)))))
 }
 
 /// Runs a scanner on a saved screenshot and returns a text report (uses the cached prices).
