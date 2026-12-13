@@ -5,6 +5,11 @@ Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was i
 
 ## 0.1.4 – 2026-12-13
 
+### Price Checker: Suche nach Item Category
+- Normale, magische und seltene Items werden jetzt wie im Market nach ihrer Kategorie gesucht (z. B. „Item Category: Ring“) statt nach der exakten Basis – so findest du alle vergleichbaren Ringe mit denselben Mods
+- Der exakte Name wird nur noch bei Uniques verwendet
+- Die Zeile „Typ“ in den Filtern anklicken, um doch nur nach der exakten Basis (z. B. Ruby Ring) zu suchen
+
 ### Hotkeys einfacher ändern
 - In den Einstellungen bei einem Hotkey auf „Ändern“ klicken und einfach die gewünschte Tastenkombination drücken, statt sie einzutippen
 - Während der Aufnahme siehst du live, welche Zusatztasten (Ctrl, Shift, Alt) du hältst; Esc bricht ab

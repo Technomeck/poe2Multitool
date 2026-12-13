@@ -292,7 +292,7 @@ pub fn search(league: &str, query: Value, eco: Option<&EconomyData>) -> Result<T
 }
 
 /// The trade query for an item with the selected filters.
-pub fn build_query(it: &Item, filters: &[StatFilter], equip: &[EquipFilter], status: &str) -> Value {
+pub fn build_query(it: &Item, filters: &[StatFilter], equip: &[EquipFilter], status: &str, exact_base: bool) -> Value {
     let mut query = json!({
         "status": { "option": status },
         "stats": [{
@@ -316,9 +316,14 @@ pub fn build_query(it: &Item, filters: &[StatFilter], equip: &[EquipFilter], sta
         Rarity::Gem | Rarity::Currency | Rarity::Other => {
             query["type"] = json!(it.name);
         }
-        _ => {
-            query["type"] = json!(resolve_base(it));
-        }
+        // normal/magic/rare: search the item category (like the market's "Item Category: Ring"),
+        // the exact base only when asked for or when the class is unknown
+        _ => match category_for(&it.class) {
+            Some((cat, _)) if !exact_base => {
+                query["filters"]["type_filters"] = json!({ "filters": { "category": { "option": cat } } });
+            }
+            _ => query["type"] = json!(resolve_base(it)),
+        },
     }
     let mut misc = serde_json::Map::new();
     if it.rarity != Rarity::Currency {
@@ -329,7 +334,8 @@ pub fn build_query(it: &Item, filters: &[StatFilter], equip: &[EquipFilter], sta
     }
     if it.rarity == Rarity::Rare || it.rarity == Rarity::Magic {
         if let Some(ilvl) = it.item_level {
-            if filters.iter().all(|f| !f.enabled) {
+            let base_search = exact_base || category_for(&it.class).is_none();
+            if base_search && filters.iter().all(|f| !f.enabled) {
                 // base-only search: item level matters
                 misc.insert("ilvl".into(), json!({ "min": ilvl.min(82) }));
             }
@@ -353,6 +359,51 @@ pub fn build_query(it: &Item, filters: &[StatFilter], equip: &[EquipFilter], sta
         query["filters"]["equipment_filters"] = json!({ "filters": eq });
     }
     query
+}
+
+/// Trade-site item category for the clipboard's "Item Class" (id, label as on the market).
+pub fn category_for(class: &str) -> Option<(&'static str, &'static str)> {
+    let c = class.to_ascii_lowercase();
+    let c = c.trim();
+    Some(match c {
+        "rings" => ("accessory.ring", "Ring"),
+        "amulets" => ("accessory.amulet", "Amulet"),
+        "belts" => ("accessory.belt", "Belt"),
+        "helmets" => ("armour.helmet", "Helmet"),
+        "body armours" => ("armour.chest", "Body Armour"),
+        "gloves" => ("armour.gloves", "Gloves"),
+        "boots" => ("armour.boots", "Boots"),
+        "quivers" => ("armour.quiver", "Quiver"),
+        "shields" => ("armour.shield", "Shield"),
+        "foci" => ("armour.focus", "Focus"),
+        "bucklers" => ("armour.buckler", "Buckler"),
+        "claws" => ("weapon.claw", "Claw"),
+        "daggers" => ("weapon.dagger", "Dagger"),
+        "one hand swords" => ("weapon.onesword", "One-Handed Sword"),
+        "one hand axes" => ("weapon.oneaxe", "One-Handed Axe"),
+        "one hand maces" => ("weapon.onemace", "One-Handed Mace"),
+        "spears" => ("weapon.spear", "Spear"),
+        "flails" => ("weapon.flail", "Flail"),
+        "two hand swords" => ("weapon.twosword", "Two-Handed Sword"),
+        "two hand axes" => ("weapon.twoaxe", "Two-Handed Axe"),
+        "two hand maces" => ("weapon.twomace", "Two-Handed Mace"),
+        "quarterstaves" => ("weapon.warstaff", "Quarterstaff"),
+        "talismans" => ("weapon.talisman", "Talisman"),
+        "bows" => ("weapon.bow", "Bow"),
+        "crossbows" => ("weapon.crossbow", "Crossbow"),
+        "wands" => ("weapon.wand", "Wand"),
+        "sceptres" => ("weapon.sceptre", "Sceptre"),
+        "staves" => ("weapon.staff", "Staff"),
+        "traps" => ("weapon.trap", "Trap"),
+        "jewels" => ("jewel", "Jewel"),
+        "life flasks" => ("flask.life", "Life Flask"),
+        "mana flasks" => ("flask.mana", "Mana Flask"),
+        "charms" => ("flask.charm", "Charm"),
+        "waystones" => ("map.waystone", "Waystone"),
+        "tablets" | "precursor tablets" => ("map.tablet", "Tablet"),
+        "relics" => ("sanctum.relic", "Relic"),
+        _ => return None,
+    })
 }
 
 fn search_body(league: &str, body: Value, eco: Option<&EconomyData>) -> Result<TradeResult, String> {
@@ -500,7 +551,7 @@ mod tests {
         println!("filters: {filters:#?}");
         assert!(filters.len() >= 2, "stat mapping failed");
         let league = std::env::var("LEAGUE").unwrap_or("Standard".into());
-        let r = search(&league, build_query(&it, &filters, &[], "online"), None).expect("search failed");
+        let r = search(&league, build_query(&it, &filters, &[], "online", false), None).expect("search failed");
         println!("total {} listings {} first {:?}", r.total, r.listings.len(), r.listings.first());
         assert!(!r.search_id.is_empty());
     }
@@ -523,6 +574,19 @@ mod tests {
         let list = vec![l(1.0, "exalted"), l(1.0, "exalted"), l(3.0, "chaos"), l(3.0, "chaos")];
         assert_eq!(common_ask(&list).unwrap().1, "exalted");
         assert_eq!(common_ask(&[]), None);
+    }
+
+    #[test]
+    fn rare_ring_searches_category() {
+        let text = "Item Class: Rings\nRarity: Normal\nRuby Ring\n--------\nItem Level: 56\n--------\n+21(20-30)% to Fire Resistance (implicit)";
+        let it = crate::item::parse(text).unwrap();
+        let q = build_query(&it, &[], &[], "securable", false);
+        assert_eq!(q["filters"]["type_filters"]["filters"]["category"]["option"], "accessory.ring");
+        assert!(q.get("type").is_none() && q.get("name").is_none());
+        assert!(q["filters"]["misc_filters"]["filters"].get("ilvl").is_none());
+        let q = build_query(&it, &[], &[], "securable", true);
+        assert_eq!(q["type"], "Ruby Ring");
+        assert!(q["filters"].get("type_filters").is_none());
     }
 
     #[test]
@@ -559,7 +623,7 @@ mod tests {
         println!("equip: {equip:#?}");
         assert!(equip.iter().any(|f| f.key == "dps" && f.enabled));
         let league = std::env::var("LEAGUE").unwrap_or("Standard".into());
-        let q = build_query(&it, &[], &equip, "securable");
+        let q = build_query(&it, &[], &equip, "securable", false);
         println!("{}", query_link(&league, &q));
         let r = search(&league, q, None).expect("search failed");
         println!("total {} listings {}", r.total, r.listings.len());

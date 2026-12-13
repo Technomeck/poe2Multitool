@@ -56,6 +56,8 @@ struct PriceState {
     trade_req: u64,
     /// query of the last API search (to reuse its search id for "Trade öffnen")
     searched: Option<serde_json::Value>,
+    /// non-uniques: search the exact base type instead of the item category
+    exact_base: bool,
 }
 
 impl PriceState {
@@ -253,6 +255,7 @@ impl App {
                         trade: TradeState::Idle,
                         trade_req: 0,
                         searched: None,
+                        exact_base: false,
                     });
                     self.ensure_economy();
                 }
@@ -331,7 +334,7 @@ impl App {
         let req = self.next_trade_req;
         p.trade_req = req;
         p.trade = TradeState::Loading;
-        let query = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status);
+        let query = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base);
         p.searched = Some(query.clone());
         let item = p.item.clone();
         let league = self.sh.settings.read().unwrap().league.clone();
@@ -1390,6 +1393,20 @@ impl App {
             let on = p.filters.iter().filter(|f| f.enabled).count() + p.equip.iter().filter(|f| f.enabled).count();
             filter_header(ui, on, total);
             let mut stripe = false;
+            // item type: category (default for non-uniques) or the exact base
+            if !unique {
+                if let Some((_, cat)) = trade::category_for(&p.item.class) {
+                    stripe = !stripe;
+                    let base = trade::resolve_base(&p.item);
+                    let text = if p.exact_base { format!("Basis: {base}") } else { format!("Item Category: {cat}") };
+                    let hover = if p.exact_base {
+                        format!("Sucht nur {base}. Anklicken: alle Items der Kategorie {cat}")
+                    } else {
+                        format!("Sucht alle Items der Kategorie {cat}. Anklicken: nur {base}")
+                    };
+                    type_row(ui, stripe, &mut p.exact_base, &text, &hover);
+                }
+            }
             for f in &mut p.equip {
                 stripe = !stripe;
                 let text = format!("{}: {}", f.label, fmt_amount(f.value));
@@ -1402,7 +1419,7 @@ impl App {
                 filter_row(ui, stripe, &mut f.enabled, kind, col, &f.display, MAGIC, &hover, f.value, &mut f.margin, &mut f.min, &mut f.max, f.tier);
             }
             if p.filters.is_empty() && p.equip.is_empty() {
-                ui.label(theme::dim("Keine durchsuchbaren Mods – Suche nach Basistyp.").small());
+                ui.label(theme::dim("Keine durchsuchbaren Mods – Suche nur nach Typ.").small());
             }
         }
 
@@ -1442,7 +1459,7 @@ impl App {
                 do_search = true;
             }
             if ui.button("Trade öffnen").on_hover_text("Öffnet die Trade-Seite mit genau diesen Filtern").clicked() {
-                let q = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status);
+                let q = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base);
                 let url = match &p.trade {
                     TradeState::Done(r) if !r.search_id.is_empty() && p.searched.as_ref() == Some(&q) => trade::trade_url(&league, &r.search_id),
                     _ => trade::query_link(&league, &q),
@@ -2464,6 +2481,30 @@ fn price_label(ui: &mut egui::Ui, icons: &crate::icons::Icons, eco: Option<&Econ
     ui.label(RichText::new(amount).color(color).size(size).strong());
     currency_icon_or_text(ui, icons, eco, cur, size * 1.1);
 }
+/// Filter row for the item type: always active, the checkbox means "exact base instead of category".
+fn type_row(ui: &mut egui::Ui, stripe: bool, exact: &mut bool, text: &str, hover: &str) {
+    let h = 24.0;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), Sense::click());
+    if stripe {
+        ui.painter().rect_filled(rect, 3.0, Color32::from_rgba_unmultiplied(255, 255, 255, 6));
+    }
+    let resp = resp.on_hover_text(hover);
+    if resp.clicked() {
+        *exact = !*exact;
+    }
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(4.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
+    let mut on = true;
+    child.add_enabled(false, egui::Checkbox::without_text(&mut on));
+    let tag_w = 52.0;
+    let (tr, _) = child.allocate_exact_size(egui::vec2(tag_w, h), Sense::hover());
+    child.painter().text(tr.left_center(), egui::Align2::LEFT_CENTER, "Typ", egui::FontId::proportional(11.0), TEXT_DIM);
+    child.label(RichText::new(text).color(if *exact { TEXT } else { GOLD_BRIGHT }));
+    child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let label = if *exact { "nur diese Basis" } else { "alle Basen" };
+        ui.label(RichText::new(label).color(TEXT_DIM).small());
+    });
+}
+
 fn mod_kind_label(kind: item::ModKind, affix: Option<&'static str>, unique: bool) -> (&'static str, Color32) {
     use item::ModKind::*;
     match kind {
