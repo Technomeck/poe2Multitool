@@ -1,6 +1,6 @@
 [package]
 name = "poe2-multitool"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "PoE2 MultiTool - Price Checker & Ingame Overlay"
 build = "build.rs"
