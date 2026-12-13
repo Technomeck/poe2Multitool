@@ -45,11 +45,29 @@ cargo test -- --ignored      # Live-Test gegen die Trade-API (LEAGUE=... setzen)
 
 ## Neue Version veröffentlichen (Auto-Update)
 
-1. Einmalig: öffentliches GitHub-Repo anlegen und dieses Projekt pushen.
-2. `.\release.ps1 0.2.0`: setzt die Version, committet, taggt `v0.2.0` und pusht.
-3. GitHub Actions baut den Installer und legt das Release an.
+1. Einmalig: öffentliches GitHub-Repo anlegen, dieses Projekt pushen, GitHub CLI anmelden (`gh auth login`).
+2. Abschnitt `## 0.2.0 – <Datum>` oben in `CHANGELOG.md` eintragen (wird zum Text im Update-Dialog).
+3. Veröffentlichen, einer der beiden Wege:
+   - `.\release.ps1 0.2.0`: testet und baut auf diesem PC, committet, taggt `v0.2.0`, pusht und lädt das Release hoch.
+   - `.\release-actions.ps1 0.2.0`: committet und pusht nur; Test, Build, Tag und Release laufen auf GitHub
+     Actions (`.github/workflows/release-actions.yml`, muss dafür einmal auf `main` liegen). Das Tag entsteht
+     nur, wenn alles durchläuft; nach einem Fehler: beheben, committen, Skript mit derselben Version erneut.
 4. Jede installierte App fragt beim nächsten Start: *„Neue Version verfügbar, möchtest du updaten?“* (Ja/Nein).
    Bei Ja wird der Installer geladen, still installiert und die App neu gestartet.
+
+## BETA testen und nach main übernehmen
+
+Aus einem Feature-Branch (z. B. `feature/memmo`) lässt sich eine BETA bauen, die **neben** der normalen App
+installiert wird: eigener Startmenü-Eintrag „PoE2 MultiTool BETA memmo“, eigene Einstellungen unter
+`%APPDATA%\PoE2MultiTool-BETA-memmo` (beim ersten Start von der normalen App übernommen), kein Auto-Update.
+
+1. Änderungen committen, dann `.\build-rc.ps1` → baut, testet und installiert `0.1.7-memmo.rc`
+   (nächste Patch-Version + Branch-Name; `-Version 0.2.0`, `-Name …`, `-NoInstall` möglich).
+2. In der BETA testen. Läuft die normale App gleichzeitig, reagieren beide auf dieselben Hotkeys.
+3. Geprüft, verifiziert und abgesegnet? `.\merge-rc.ps1`: pullt Feature-Branch und `main`, merged nur, wenn der
+   Branch noch genau auf dem getesteten Commit steht und `main` schon enthält, fragt die Freigabe ab und pusht `main`.
+   Fehlen Commits von `main`: `git merge origin/main`, neue BETA bauen, testen, erneut.
+4. Danach von `main` aus veröffentlichen (siehe oben).
 
 Der Installer installiert pro Benutzer (`%LOCALAPPDATA%\Programs\PoE2 MultiTool`), braucht keine Admin-Rechte
 und bietet optional Desktop-Verknüpfung und Autostart. Da er nicht signiert ist, zeigt Windows beim ersten Start

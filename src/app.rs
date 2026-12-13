@@ -19,7 +19,14 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const WINDOW_TITLE: &str = "PoE2 MultiTool";
+/// "PoE2 MultiTool", or "PoE2 MultiTool BETA memmo" for an RC build (so testers see which one runs).
+pub fn window_title() -> &'static str {
+    static TITLE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| match updater::RC {
+        Some(rc) => format!("PoE2 MultiTool BETA {rc}"),
+        None => "PoE2 MultiTool".into(),
+    });
+    &TITLE
+}
 
 thread_local! {
     /// The tray icon lives on the UI thread; kept here so the tray "Beenden" handler can remove it.
@@ -510,7 +517,7 @@ impl App {
     }
 
     fn ui_dashboard(&mut self, ui: &mut egui::Ui) {
-        self.title_bar(ui, WINDOW_TITLE, false);
+        self.title_bar(ui, window_title(), false);
 
         egui::TopBottomPanel::bottom("status")
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(12, 5)))
@@ -918,7 +925,14 @@ impl App {
                     }
                 });
             });
-            if updater::REPO.is_none() {
+            if let Some(rc) = updater::RC {
+                ui.label(
+                    theme::dim(format!(
+                        "BETA „{rc}“ (Release Candidate) zum Testen: läuft neben der normalen App, mit eigenen Einstellungen, ohne Auto-Update."
+                    ))
+                    .small(),
+                );
+            } else if updater::REPO.is_none() {
                 ui.label(theme::dim("Lokaler Entwickler-Build: Auto-Update ist nur in Release-Builds aktiv.").small());
             }
             if let Some(s) = &self.update_status {
@@ -2290,7 +2304,7 @@ fn build_tray(sh: Arc<Shared>) -> Option<tray_icon::TrayIcon> {
     let icon = Icon::from_rgba(crate::icon::icon_rgba(32), 32, 32).ok()?;
     TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("PoE2 MultiTool")
+        .with_tooltip(window_title())
         .with_icon(icon)
         .build()
         .map_err(|e| log::warn!("tray: {e}"))

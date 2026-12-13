@@ -1,0 +1,77 @@
+name: Release (Actions)
+
+# Started by release-actions.ps1 (or by hand: Actions -> Release (Actions) -> Run workflow).
+# Builds the commit at the head of the chosen branch, whose Cargo.toml must already carry the
+# version, then creates the tag vX.Y.Z on exactly that commit and publishes the GitHub release
+# with the installer (text = the CHANGELOG.md entry). The tag only exists if everything passed.
+# The app's auto-updater reads releases/latest of this repository.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version ohne v, z. B. 0.2.0 (muss in Cargo.toml stehen)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-actions
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check version, tag and release
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw "Version bitte als X.Y.Z angeben, z. B. 0.2.0" }
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($v -ne $env:VERSION) { throw "Cargo.toml hat Version $v, nicht $env:VERSION" }
+          git ls-remote --exit-code --tags origin "refs/tags/v$env:VERSION" | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "Das Tag v$env:VERSION gibt es schon" }
+          gh release view "v$env:VERSION" --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "Das Release v$env:VERSION gibt es schon" }
+          exit 0
+
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $log = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($log, "(?ms)^## \[?$([regex]::Escape($env:VERSION))\]?[^\r\n]*\r?\n(.*?)(?=^## |\z)")
+          if (-not $m.Success -or -not $m.Groups[1].Value.Trim()) { throw "CHANGELOG.md hat keinen Eintrag fuer $env:VERSION" }
+          $m.Groups[1].Value.Trim() | Set-Content release-notes.md -Encoding utf8
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$env:VERSION" installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: PoE2 MultiTool v${{ inputs.version }}
+          body_path: release-notes.md
+          files: dist/PoE2-MultiTool-Setup-${{ inputs.version }}.exe
+          make_latest: true
+          fail_on_unmatched_files: true
