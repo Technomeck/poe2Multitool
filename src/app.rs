@@ -157,6 +157,11 @@ impl App {
             let sh2 = sh.clone();
             economy.ensure(&settings.league, move || sh2.send(Msg::Repaint));
         }
+        // dev helper: POE2MT_DEMO_UPDATE=<markdown file> shows the update dialog with these notes
+        if let Ok(path) = std::env::var("POE2MT_DEMO_UPDATE") {
+            let notes = std::fs::read_to_string(path).unwrap_or_default();
+            sh.send(Msg::Update(Ok(Some(UpdateInfo { version: "9.9.9".into(), notes, download_url: String::new(), size: 0 }))));
+        }
         // dev helper: POE2MT_DEMO_PRICE=<item text file> opens the price check with that item
         if let Ok(path) = std::env::var("POE2MT_DEMO_PRICE") {
             if let Some(it) = std::fs::read_to_string(path).ok().and_then(|t| item::parse(&t)) {
@@ -1519,16 +1524,23 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .fixed_size(egui::vec2(380.0, 0.0))
+            .fixed_size(egui::vec2(440.0, 0.0))
             .show(ctx, |ui| match &self.update {
                 UpdateUi::Available(info) => {
                     ui.label(RichText::new(format!("Neue Version {} verfügbar!", info.version)).size(16.0).strong());
                     ui.label(theme::dim(format!("Du hast Version {}.", updater::VERSION)));
                     if !info.notes.trim().is_empty() {
-                        ui.add_space(4.0);
-                        egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
-                            ui.label(RichText::new(&info.notes).small());
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("WAS IST NEU").color(TEXT_DIM).size(10.5));
+                        theme::card().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| release_notes(ui, &info.notes));
                         });
+                    }
+                    if let Some(repo) = updater::REPO {
+                        if ui.small_button("Alle Änderungen auf GitHub").clicked() {
+                            win::open_url(&format!("https://github.com/{repo}/releases"));
+                        }
                     }
                     ui.add_space(8.0);
                     ui.label("Möchtest du jetzt updaten?");
@@ -1881,6 +1893,29 @@ fn filter_row(
             tier_box(ui, tier);
         });
     });
+}
+
+/// Renders the markdown of a release (CHANGELOG.md section): headings, bullets, **bold** markers removed.
+fn release_notes(ui: &mut egui::Ui, md: &str) {
+    ui.spacing_mut().item_spacing.y = 2.0;
+    for line in md.lines() {
+        let l = line.trim_end();
+        let plain = l.replace("**", "").replace('`', "");
+        if let Some(h) = plain.strip_prefix("### ").or_else(|| plain.strip_prefix("## ")) {
+            ui.add_space(4.0);
+            ui.label(RichText::new(h).color(GOLD).strong());
+        } else if let Some(item) = plain.trim_start().strip_prefix("- ").or_else(|| plain.trim_start().strip_prefix("* ")) {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(if plain.starts_with(' ') { 14.0 } else { 2.0 });
+                dot(ui, GOLD, true);
+                ui.add(egui::Label::new(RichText::new(item).color(TEXT).size(12.5)).wrap());
+            });
+        } else if plain.trim().is_empty() {
+            ui.add_space(2.0);
+        } else {
+            ui.add(egui::Label::new(RichText::new(plain).color(TEXT).size(12.5)).wrap());
+        }
+    }
 }
 
 /// Thin slider (rail + small knob) used for the price margin; returns true when changed.

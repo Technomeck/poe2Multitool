@@ -166,6 +166,10 @@ pub fn set_overlay_style(h: Hwnd, overlay: bool) {
 /// Moves/resizes and shows the window without blocking the calling thread.
 pub fn show_at(h: Hwnd, r: Rect, overlay: bool) {
     unsafe {
+        // a minimized window would stay minimized with SW_SHOW: restore it first
+        if IsIconic(h.raw()).as_bool() {
+            let _ = ShowWindow(h.raw(), SW_RESTORE);
+        }
         set_overlay_style(h, overlay);
         let after = if overlay { HWND_TOPMOST } else { HWND_NOTOPMOST };
         let mut flags = SWP_ASYNCWINDOWPOS | SWP_FRAMECHANGED | SWP_SHOWWINDOW;

@@ -13,7 +13,7 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -39,8 +39,17 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$env:VERSION" installer.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $log = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($log, "(?ms)^## \[?$([regex]::Escape($env:VERSION))\]?[^\r\n]*\r?\n(.*?)(?=^## |\z)")
+          if (-not $m.Success -or -not $m.Groups[1].Value.Trim()) { throw "CHANGELOG.md hat keinen Eintrag fuer $env:VERSION" }
+          $m.Groups[1].Value.Trim() | Set-Content release-notes.md -Encoding utf8
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
+          name: PoE2 MultiTool ${{ github.ref_name }}
+          body_path: release-notes.md
           files: dist/PoE2-MultiTool-Setup-${{ env.VERSION }}.exe
-          generate_release_notes: true

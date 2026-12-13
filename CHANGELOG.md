@@ -1,0 +1,31 @@
+# Changelog
+
+Neueste Version oben. Der Abschnitt einer Version wird beim Release automatisch zur
+Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was ist neu“.
+
+## 0.1.2 – 2026-12-13
+
+Erste öffentliche Version.
+
+### Price Checker (Ctrl+E)
+- Preis von poe.ninja bzw. Live-Suche auf der offiziellen Trade-Seite, mit 7-Tage-Kurve
+- Anzeige wie im Spiel: Item-Icon, Name, Währungs-Icons statt „ex/div“
+- Hinweis „Meist eingestellt für …“: zu welchem Preis andere Spieler das Item wirklich anbieten
+- Item-Werte auf einen Blick: DPS, pDPS, eDPS, Angriffe/s, Krit, Rüstung, Evasion, ES, Block, Spirit, Sockel
+- Filter wie im Market: Equipment-Filter (DPS, Verteidigung …) und alle Mods mit Prefix/Suffix/Implicit
+- Pro Filter Min/Max/Tier und ein eigener Preis-Marge-Regler; Zeile anklicken = an/aus
+- „Trade öffnen“ öffnet die Trade-Seite mit genau diesen Filtern
+- Suchstatus wählbar: Instant Buyout, Buyout + Persönlich, Online, Alle
+
+### Weitere Overlays
+- Rune Rewards (F6): Wert jeder Belohnung direkt neben dem Runeshape-Fenster
+- Ritual Loot (F5): erkennt Gegenstände im Favours-Fenster und zeigt ihren Wert
+- Reveal Mods (F9) und Instilling-Rechner
+
+### Fenster
+- Overlays per Titelleiste verschiebbar und an den Rändern in der Größe änderbar
+- Position und Größe werden pro Overlay gespeichert (Zurücksetzen in den Einstellungen)
+
+### Installation & Updates
+- Installer ohne Admin-Rechte, optional Desktop-Icon und Autostart
+- Automatische Update-Prüfung beim Start mit „Neue Version verfügbar – updaten?“
