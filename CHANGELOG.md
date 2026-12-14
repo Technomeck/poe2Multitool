@@ -12,6 +12,9 @@ Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was i
 - In der Economy-Liste stellt die Glocke neben jedem Eintrag direkt einen Wecker zum aktuellen Kurs
 - „Test-Benachrichtigung“ zeigt, wie die Meldung im Spiel aussieht
 
+### Korrigiert
+- „Beenden“ im Tray-Menü beendet die App jetzt sauber, statt dabei abzustürzen
+
 ## 0.1.7 – 2026-12-14
 
 ### Ritual Loot

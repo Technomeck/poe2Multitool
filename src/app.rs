@@ -2579,8 +2579,15 @@ fn build_tray(sh: Arc<Shared>) -> Option<tray_icon::TrayIcon> {
 }
 
 fn quit() {
-    // remove the tray icon cleanly (otherwise a ghost icon stays until hovered)
-    let _ = TRAY.try_with(|t| t.borrow_mut().take());
+    // remove the tray icon cleanly (otherwise a ghost icon stays until hovered). Only hide it:
+    // "Beenden" runs inside the tray menu's click handler, and dropping the TrayIcon there also
+    // drops its menu while that menu is still in use -> "RefCell already borrowed" panic (abort).
+    let _ = TRAY.try_with(|t| {
+        if let Some(tray) = t.borrow_mut().take() {
+            let _ = tray.set_visible(false);
+            std::mem::forget(tray);
+        }
+    });
     std::process::exit(0);
 }
 
