@@ -45,6 +45,85 @@ pub struct EquipFilter {
     pub margin: f32,
 }
 
+/// What a listed item can do ("Upgrade Item" compares it with the own item).
+#[derive(Clone, Debug, Default)]
+pub struct ListingDetails {
+    pub name: String,
+    pub base: String,
+    /// (equipment filter key, value as the trade site shows it)
+    pub values: Vec<(&'static str, f64)>,
+    pub level: Option<u32>,
+    /// required Str/Dex/Int
+    pub attrs: [u32; 3],
+    pub mods: Vec<String>,
+    pub corrupted: bool,
+}
+
+impl ListingDetails {
+    pub fn value(&self, key: &str) -> Option<f64> {
+        self.values.iter().find(|v| v.0 == key).map(|v| v.1)
+    }
+
+    fn from_json(it: &Value) -> Self {
+        let list = |k: &str| it[k].as_array().into_iter().flatten();
+        let first = |p: &Value| p["values"][0][0].as_str().and_then(|s| item::numbers(s).first().copied());
+        let mut out = Self {
+            name: it["name"].as_str().unwrap_or_default().into(),
+            base: it["baseType"].as_str().unwrap_or_default().into(),
+            corrupted: it["corrupted"].as_bool().unwrap_or(false),
+            ..Default::default()
+        };
+        for key in ["dps", "pdps", "edps", "ar", "ev", "es"] {
+            if let Some(v) = it["extended"][key].as_f64() {
+                out.values.push((key, v));
+            }
+        }
+        for p in list("properties") {
+            let key = match plain_text(p["name"].as_str().unwrap_or_default()).as_str() {
+                "Attacks per Second" => "aps",
+                "Critical Hit Chance" => "crit",
+                "Runic Ward" => "ward",
+                "Block chance" | "Block Chance" => "block",
+                "Spirit" => "spirit",
+                _ => continue,
+            };
+            if let Some(v) = first(p) {
+                out.values.push((key, v));
+            }
+        }
+        for r in list("requirements") {
+            let Some(v) = first(r).map(|v| v as u32) else { continue };
+            match plain_text(r["name"].as_str().unwrap_or_default()).as_str() {
+                "Level" => out.level = Some(v),
+                "Str" | "Strength" => out.attrs[0] = v,
+                "Dex" | "Dexterity" => out.attrs[1] = v,
+                "Int" | "Intelligence" => out.attrs[2] = v,
+                _ => {}
+            }
+        }
+        for k in ["implicitMods", "fracturedMods", "explicitMods", "desecratedMods", "craftedMods"] {
+            // objects with a description, or plain strings in older answers
+            out.mods.extend(list(k).filter_map(|m| m["description"].as_str().or(m.as_str())).map(plain_text));
+        }
+        out
+    }
+}
+
+/// Removes the trade API's link markup: "[Critical|Critical Hit] Chance" -> "Critical Hit Chance".
+fn plain_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(a) = rest.find('[') {
+        let Some(len) = rest[a..].find(']') else { break };
+        out.push_str(&rest[..a]);
+        let inner = &rest[a + 1..a + len];
+        out.push_str(inner.rsplit('|').next().unwrap_or(inner));
+        rest = &rest[a + len + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 #[derive(Clone, Debug)]
 pub struct Listing {
     pub amount: f64,
@@ -55,6 +134,7 @@ pub struct Listing {
     pub ilvl: Option<u32>,
     pub quality: Option<u32>,
     pub sockets: u32,
+    pub details: ListingDetails,
 }
 
 pub fn margin_min(value: f64, margin: f32) -> f64 {
@@ -458,6 +538,7 @@ fn search_body(league: &str, body: Value, eco: Option<&EconomyData>, prio: Prior
                     })
                 }),
                 sockets: r["item"]["sockets"].as_array().map_or(0, |a| a.len() as u32),
+                details: ListingDetails::from_json(&r["item"]),
             });
         }
     }
@@ -573,6 +654,7 @@ mod tests {
             ilvl: None,
             quality: None,
             sockets: 0,
+            details: Default::default(),
         };
         let list = vec![l(1.0, "exalted"), l(1.0, "alch"), l(1.0, "alch"), l(1.0, "alch"), l(2.0, "exalted"), l(2.0, "exalted")];
         assert_eq!(common_ask(&list), Some((1.0, "alch".into(), 3, 6)));
@@ -580,6 +662,25 @@ mod tests {
         let list = vec![l(1.0, "exalted"), l(1.0, "exalted"), l(3.0, "chaos"), l(3.0, "chaos")];
         assert_eq!(common_ask(&list).unwrap().1, "exalted");
         assert_eq!(common_ask(&[]), None);
+    }
+
+    #[test]
+    fn listing_details() {
+        let d = ListingDetails::from_json(&json!({
+            "name": "Phoenix Siege", "baseType": "Heavy Bow",
+            "extended": { "dps": 300.72, "pdps": 284.05, "edps": 16.67 },
+            "properties": [
+                { "name": "[Bow]", "values": [] },
+                { "name": "[Critical|Critical Hit] Chance", "values": [["5.00%", 0]] },
+                { "name": "Attacks per Second", "values": [["1.15", 1]] }
+            ],
+            "requirements": [{ "name": "Level", "values": [["61", 0]] }, { "name": "[Dexterity|Dex]", "values": [["108", 0]] }],
+            "explicitMods": [{ "description": "+23 to [Dexterity|Dexterity]" }, "10% increased [Attack] Speed"]
+        }));
+        assert_eq!(d.value("dps"), Some(300.72));
+        assert_eq!((d.value("aps"), d.value("crit")), (Some(1.15), Some(5.0)));
+        assert_eq!((d.level, d.attrs), (Some(61), [0, 108, 0]));
+        assert_eq!(d.mods, ["+23 to Dexterity", "10% increased Attack Speed"]);
     }
 
     #[test]

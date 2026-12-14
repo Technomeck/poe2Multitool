@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, RwLock};
 pub enum View {
     Dashboard,
     PriceCheck,
+    Upgrade,
     Ritual,
     Reveal,
     Runes,
@@ -30,6 +31,7 @@ impl View {
         match self {
             View::Dashboard => (1100.0, 720.0),
             View::PriceCheck => (470.0, 760.0),
+            View::Upgrade => (470.0, 760.0),
             View::Ritual => (440.0, 620.0),
             View::Reveal => (460.0, 380.0),
             View::Runes => (440.0, 620.0),
@@ -41,6 +43,7 @@ impl View {
         match self {
             View::Dashboard => "Übersicht",
             View::PriceCheck => "Price Check",
+            View::Upgrade => "Upgrade Item",
             View::Ritual => "Ritual Loot",
             View::Reveal => "Reveal Mods",
             View::Runes => "Rune Rewards",
@@ -59,6 +62,9 @@ pub enum Msg {
     SetView(View),
     PriceItem { id: u64, item: Box<Item> },
     PriceFilters { id: u64, filters: Vec<StatFilter> },
+    UpgradeItem { id: u64, item: Box<Item> },
+    UpgradeMods { id: u64, filters: Vec<StatFilter> },
+    UpgradeDone { req: u64, result: Result<trade::TradeResult, String> },
     Reveal(Result<Vec<RevealHit>, String>),
     RitualProgress(usize, usize),
     /// rune scan + the screen rectangle of the badge strip window
@@ -158,8 +164,8 @@ impl Shared {
         let (wp, hp) = view.size();
         let w = ((wp * s) as i32).min(mon.w);
         let mut h = ((hp * s) as i32).min(mon.h);
-        // the price check is docked at full game height next to the inventory/stash panel
-        if let (View::PriceCheck, Some(g)) = (view, game) {
+        // price check and upgrade are docked at full game height next to the inventory/stash panel
+        if let (View::PriceCheck | View::Upgrade, Some(g)) = (view, game) {
             if g.h > 0 {
                 h = g.h.min(mon.h);
             }
@@ -167,7 +173,7 @@ impl Shared {
         let area = if view == View::Dashboard { mon } else { game.filter(|g| g.w > 0).unwrap_or(mon) };
         let (mut x, mut y) = match view {
             View::Dashboard => (mon.x + (mon.w - w) / 2, mon.y + (mon.h - h) / 2),
-            View::PriceCheck => match game.filter(|g| g.h > 0) {
+            View::PriceCheck | View::Upgrade => match game.filter(|g| g.h > 0) {
                 Some(g) => {
                     // PoE2 side panels (inventory right, stash left) are ~0.614 x game height wide
                     let panel = (g.h as f32 * 0.614) as i32;
@@ -258,6 +264,7 @@ fn handle(sh: &Arc<Shared>, action: Action) {
             }
         }
         Action::PriceCheck => price_check(sh),
+        Action::Upgrade => upgrade_check(sh),
         Action::Instilling => toggle(sh, View::Instill),
         Action::RitualLoot => ritual_scan(sh),
         Action::RuneRewards => rune_scan(sh),
@@ -275,19 +282,45 @@ fn toggle(sh: &Shared, v: View) {
     }
 }
 
-fn price_check(sh: &Arc<Shared>) {
+/// Copies and parses the item under the cursor; None (silently) if there is none.
+fn copy_item(sh: &Shared) -> Option<Item> {
     let adv = sh.settings.read().unwrap().advanced_copy;
     let text = win::copy_item_text(adv).or_else(|| if adv { win::copy_item_text(false) } else { None });
     let Some(text) = text else {
-        log::debug!("price check: nothing copied");
-        return; // silent: cursor was not over an item
+        log::debug!("item copy: nothing copied");
+        return None;
     };
     log::debug!("clipboard item text:\n{text}");
-    let Some(it) = item::parse(&text) else {
-        log::debug!("price check: not an item");
-        return;
-    };
-    start_price_check(sh, it, Some(win::cursor_pos()));
+    let it = item::parse(&text);
+    if it.is_none() {
+        log::debug!("item copy: not an item");
+    }
+    it
+}
+
+fn price_check(sh: &Arc<Shared>) {
+    if let Some(it) = copy_item(sh) {
+        start_price_check(sh, it, Some(win::cursor_pos()));
+    }
+}
+
+fn upgrade_check(sh: &Arc<Shared>) {
+    if let Some(it) = copy_item(sh) {
+        start_upgrade(sh, it, Some(win::cursor_pos()));
+    }
+}
+
+/// Shared by the hotkey and the dashboard's "paste item text" test field.
+pub fn start_upgrade(sh: &Arc<Shared>, it: Item, anchor: Option<(i32, i32)>) {
+    let id = sh.next_check_id();
+    sh.send(Msg::UpgradeItem { id, item: Box::new(it.clone()) });
+    if anchor.is_some() {
+        sh.show(View::Upgrade, anchor);
+    }
+    if crate::upgrade::supported(&it) {
+        let sh = sh.clone();
+        std::thread::spawn(move || sh.send(Msg::UpgradeMods { id, filters: trade::build_filters(&it, 1.0) }));
+    }
 }
 
 /// Shared by the hotkey and the dashboard's "paste item text" test field.

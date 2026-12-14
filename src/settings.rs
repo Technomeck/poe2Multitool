@@ -34,6 +34,7 @@ pub fn cache_dir() -> PathBuf {
 #[serde(default)]
 pub struct Hotkeys {
     pub price_check: String,
+    pub upgrade: String,
     pub ritual_loot: String,
     pub reveal_mods: String,
     pub rune_rewards: String,
@@ -45,6 +46,7 @@ impl Default for Hotkeys {
     fn default() -> Self {
         Self {
             price_check: "Ctrl+E".into(),
+            upgrade: "F7".into(),
             ritual_loot: "F5".into(),
             reveal_mods: "F9".into(),
             rune_rewards: "F6".into(),
@@ -54,12 +56,23 @@ impl Default for Hotkeys {
     }
 }
 
+/// The user's character, for "Upgrade Item": only items it can equip. 0 = not entered, no limit.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Character {
+    pub level: u32,
+    pub strength: u32,
+    pub dexterity: u32,
+    pub intelligence: u32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     /// Trade / economy league name, e.g. "Standard".
     pub league: String,
     pub hotkeys: Hotkeys,
+    pub character: Character,
     /// Ritual Loot: highlight rewards worth at least this many Exalted Orbs.
     pub ritual_threshold_ex: f32,
     /// Copy items with Ctrl+Alt+C (advanced description with mod tiers).
@@ -82,6 +95,7 @@ impl Default for Settings {
             // empty = pick the current challenge league automatically on first start
             league: String::new(),
             hotkeys: Hotkeys::default(),
+            character: Character::default(),
             ritual_threshold_ex: 5.0,
             advanced_copy: true,
             hotkeys_only_in_game: true,

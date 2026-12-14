@@ -11,6 +11,7 @@ use crate::settings::Settings;
 use crate::theme::{self, *};
 use crate::trade::{self, StatFilter, TradeResult};
 use crate::updater::{self, UpdateInfo};
+use crate::upgrade;
 use crate::win::{self, Hwnd};
 use eframe::egui::{self, Align, Color32, Layout, RichText, Sense, Stroke};
 use std::cell::RefCell;
@@ -37,6 +38,7 @@ thread_local! {
 enum Page {
     Overview,
     Price,
+    Upgrade,
     Economy,
     Ritual,
     Runes,
@@ -89,6 +91,17 @@ impl PriceState {
     }
 }
 
+/// "Upgrade Item": the search plan for the copied item and its results.
+struct UpgradeState {
+    id: u64,
+    plan: upgrade::Plan,
+    /// the mods are known (the first search needs the trade site's stat list)
+    ready: bool,
+    trade: TradeState,
+    trade_req: u64,
+    searched: Option<serde_json::Value>,
+}
+
 enum UpdateUi {
     None,
     Available(UpdateInfo),
@@ -108,6 +121,11 @@ pub struct App {
     price_show_filters: bool,
     price_show_history: bool,
     trade_status: &'static str,
+    upgrade: Option<UpgradeState>,
+    /// "at least x % better", kept for the next item
+    upgrade_percent: f32,
+    /// our overlay has the keyboard because the user types a number
+    overlay_typing: bool,
     next_trade_req: u64,
     reveal: Option<Result<Vec<RevealHit>, String>>,
     ritual: Option<Result<crate::ritual::ScanResult, String>>,
@@ -190,6 +208,16 @@ impl App {
                 });
             }
         }
+        // dev helper: the same for "Upgrade Item"
+        if let Ok(path) = std::env::var("POE2MT_DEMO_UPGRADE") {
+            if let Some(it) = std::fs::read_to_string(path).ok().and_then(|t| item::parse(&t)) {
+                let sh = sh.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(4000));
+                    controller::start_upgrade(&sh, it, Some((1400, 500)));
+                });
+            }
+        }
         if settings.check_updates {
             let sh = sh.clone();
             std::thread::spawn(move || sh.send(Msg::Update(updater::check())));
@@ -208,6 +236,9 @@ impl App {
             price_show_filters: true,
             price_show_history: false,
             trade_status: trade::STATUS_OPTIONS[0].0,
+            upgrade: None,
+            upgrade_percent: upgrade::DEFAULT_PERCENT,
+            overlay_typing: false,
             reveal: None,
             ritual: None,
             ritual_progress: None,
@@ -250,6 +281,10 @@ impl App {
                     if v == View::PriceCheck {
                         self.page = Page::Price;
                     }
+                    if v == View::Upgrade {
+                        self.page = Page::Upgrade;
+                    }
+                    self.overlay_typing = false;
                 }
                 Msg::PriceItem { id, item } => {
                     let stackable = item.is_stackable();
@@ -280,6 +315,37 @@ impl App {
                             // always search: the listings show what players actually ask (e.g. "1 × Alchemy")
                             self.start_trade();
                         }
+                    }
+                }
+                Msg::UpgradeItem { id, item } => {
+                    let supported = upgrade::supported(&item);
+                    self.upgrade = Some(UpgradeState {
+                        id,
+                        plan: upgrade::Plan::new(*item, self.upgrade_percent),
+                        ready: !supported,
+                        trade: TradeState::Idle,
+                        trade_req: 0,
+                        searched: None,
+                    });
+                    self.ensure_economy();
+                }
+                Msg::UpgradeMods { id, filters } => {
+                    // without a character the results may be unusable: let the user enter it first
+                    let known = self.draft.character.level > 0;
+                    if let Some(u) = self.upgrade.as_mut().filter(|u| u.id == id) {
+                        u.plan.set_mods(filters);
+                        u.ready = true;
+                        if known {
+                            self.start_upgrade_search();
+                        }
+                    }
+                }
+                Msg::UpgradeDone { req, result } => {
+                    if let Some(u) = self.upgrade.as_mut().filter(|u| u.trade_req == req) {
+                        u.trade = match result {
+                            Ok(r) => TradeState::Done(r),
+                            Err(e) => TradeState::Error(e),
+                        };
                     }
                 }
                 Msg::TradeDone { req, result } => {
@@ -362,6 +428,29 @@ impl App {
                 Err(e) => log::warn!("trade search '{}' failed: {e}", item.name),
             }
             sh.send(Msg::TradeDone { req, result });
+        });
+    }
+
+    fn start_upgrade_search(&mut self) {
+        let Some(u) = &mut self.upgrade else { return };
+        self.next_trade_req += 1;
+        let req = self.next_trade_req;
+        u.trade_req = req;
+        u.trade = TradeState::Loading;
+        let query = u.plan.query(&self.draft.character, self.trade_status);
+        u.searched = Some(query.clone());
+        let name = u.plan.item.name.clone();
+        let league = self.sh.settings.read().unwrap().league.clone();
+        let eco = self.sh.economy.get();
+        let sh = self.sh.clone();
+        std::thread::spawn(move || {
+            log::debug!("upgrade search '{name}': {query}");
+            let result = trade::search(&league, query, eco.as_deref());
+            match &result {
+                Ok(r) => log::info!("upgrade search '{name}': {} total, {} listings", r.total, r.listings.len()),
+                Err(e) => log::warn!("upgrade search '{name}' failed: {e}"),
+            }
+            sh.send(Msg::UpgradeDone { req, result });
         });
     }
 
@@ -503,6 +592,7 @@ impl App {
         } else if child.add(egui::Button::new(RichText::new("⚙").size(14.0)).frame(false)).on_hover_text("Dashboard öffnen").clicked() {
             self.page = match self.view {
                 View::PriceCheck => Page::Price,
+                View::Upgrade => Page::Upgrade,
                 View::Ritual => Page::Ritual,
                 View::Runes => Page::Runes,
                 View::Reveal => Page::Reveal,
@@ -545,6 +635,7 @@ impl App {
                 let items = [
                     (Page::Overview, "Übersicht"),
                     (Page::Price, "Price Checker"),
+                    (Page::Upgrade, "Upgrade Item"),
                     (Page::Economy, "Economy"),
                     (Page::Ritual, "Ritual Loot"),
                     (Page::Reveal, "Reveal Mods"),
@@ -570,6 +661,7 @@ impl App {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.page {
                     Page::Overview => self.page_overview(ui),
                     Page::Price => self.page_price(ui),
+                    Page::Upgrade => self.page_upgrade(ui),
                     Page::Economy => self.page_economy(ui),
                     Page::Ritual => {
                         page_header(ui, "Ritual Loot", &self.hk(|h| &h.ritual_loot), "Werte der Ritual-Belohnungen (Omens) auf einen Blick. Belohnungen über deiner Schwelle werden hervorgehoben. Für Uniques im Favours-Fenster: Maus drauf und Price-Check-Hotkey drücken.");
@@ -826,6 +918,7 @@ impl App {
         egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match view {
                 View::PriceCheck => self.body_price(ui),
+                View::Upgrade => self.body_upgrade(ui),
                 View::Ritual => self.body_ritual(ui),
                 View::Runes => self.body_runes(ui),
                 View::Reveal => self.body_reveal(ui),
@@ -893,6 +986,7 @@ impl App {
             egui::Grid::new("hk_overview").num_columns(3).spacing([24.0, 8.0]).show(ui, |ui| {
                 let rows = [
                     ("Price Check", &s.hotkeys.price_check, "Maus über ein Item, Hotkey drücken"),
+                    ("Upgrade Item", &s.hotkeys.upgrade, "Bessere Items finden, die du tragen kannst"),
                     ("Ritual Loot", &s.hotkeys.ritual_loot, "Ritual-Belohnungen bewerten"),
                     ("Reveal Mods", &s.hotkeys.reveal_mods, "Aufgedeckte Mods scannen"),
                     ("Rune Rewards", &s.hotkeys.rune_rewards, "Runen-Werte"),
@@ -961,6 +1055,26 @@ impl App {
         self.body_price(ui);
     }
 
+    fn page_upgrade(&mut self, ui: &mut egui::Ui) {
+        page_header(ui, "Upgrade Item", &self.hk(|h| &h.upgrade), "Fahre im Spiel mit der Maus über das Item, das du ersetzen willst, und drücke den Hotkey. Gesucht wird auf der offiziellen Trade-Seite nach ähnlichen, aber besseren Items, die dein Charakter tragen kann.");
+        ui.collapsing("Test ohne Spiel: Item-Text einfügen", |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut self.paste_text)
+                    .desired_rows(5)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Item im Spiel mit Ctrl+C kopieren und hier einfügen…"),
+            );
+            if ui.button("Upgrade suchen").clicked() {
+                match item::parse(&self.paste_text) {
+                    Some(it) => controller::start_upgrade(&self.sh, it, None),
+                    None => self.upgrade = None,
+                }
+            }
+        });
+        ui.add_space(8.0);
+        self.body_upgrade(ui);
+    }
+
     fn page_settings(&mut self, ui: &mut egui::Ui) {
         ui.label(theme::gold_heading("Einstellungen"));
         ui.label(theme::dim("Änderungen werden sofort gespeichert."));
@@ -1018,6 +1132,15 @@ impl App {
         });        ui.add_space(10.0);
 
         theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Mein Charakter").color(GOLD));
+            ui.label(theme::dim("Für „Upgrade Item“: zeigt nur Items, die du tragen kannst. 0 = nicht beachten.").small());
+            ui.add_space(4.0);
+            character_fields(ui, &mut self.draft.character);
+        });
+        ui.add_space(10.0);
+
+        theme::card().show(ui, |ui| {
             ui.label(RichText::new("Daten").color(GOLD));
             ui.horizontal(|ui| {
                 if ui.button("Datenordner öffnen").clicked() {
@@ -1035,8 +1158,9 @@ impl App {
 
     /// One row per action: name, current keys, "Ändern" (records the next key press), "×" (off).
     fn hotkey_rows(&mut self, ui: &mut egui::Ui) {
-        const ROWS: [(&str, &str); 6] = [
+        const ROWS: [(&str, &str); 7] = [
             ("Price Check", "Maus über ein Item halten"),
+            ("Upgrade Item", "Maus über dein Item halten"),
             ("Ritual Loot", "Favours-Fenster bewerten"),
             ("Reveal Mods", "Aufgedeckte Mods scannen"),
             ("Rune Rewards", "Runen-Belohnungen bewerten"),
@@ -1046,10 +1170,11 @@ impl App {
         fn slot(h: &mut crate::settings::Hotkeys, i: usize) -> &mut String {
             match i {
                 0 => &mut h.price_check,
-                1 => &mut h.ritual_loot,
-                2 => &mut h.reveal_mods,
-                3 => &mut h.rune_rewards,
-                4 => &mut h.instilling,
+                1 => &mut h.upgrade,
+                2 => &mut h.ritual_loot,
+                3 => &mut h.reveal_mods,
+                4 => &mut h.rune_rewards,
+                5 => &mut h.instilling,
                 _ => &mut h.dashboard,
             }
         }
@@ -1529,17 +1654,7 @@ impl App {
             if ui.selectable_label(self.price_show_filters, "Trade Filters").clicked() {
                 self.price_show_filters = !self.price_show_filters;
             }
-            egui::ComboBox::from_id_salt("trade_status")
-                .selected_text(trade::STATUS_OPTIONS.iter().find(|o| o.0 == self.trade_status).map_or("", |o| o.1))
-                .width(104.0)
-                .show_ui(ui, |ui| {
-                    for (k, l) in trade::STATUS_OPTIONS {
-                        if ui.selectable_label(self.trade_status == *k, *l).clicked() && self.trade_status != *k {
-                            self.trade_status = k;
-                            do_search = true;
-                        }
-                    }
-                });
+            do_search |= status_combo(ui, &mut self.trade_status);
             if ui.selectable_label(self.price_show_history, "Verlauf").clicked() {
                 self.price_show_history = !self.price_show_history;
             }
@@ -1599,6 +1714,277 @@ impl App {
             controller::start_price_check(&self.sh, it, None);
         }
     }
+    fn body_upgrade(&mut self, ui: &mut egui::Ui) {
+        // taken out while drawing, so the rest of the app stays usable
+        let Some(mut u) = self.upgrade.take() else {
+            let hotkey = self.hk(|h| &h.upgrade);
+            empty_state(ui, &format!("Maus im Spiel über dein Item halten und {hotkey} drücken."));
+            return;
+        };
+        let search = self.draw_upgrade(ui, &mut u);
+        self.upgrade_percent = u.plan.percent;
+        self.upgrade = Some(u);
+        if search {
+            self.start_upgrade_search();
+        }
+        let ctx = ui.ctx().clone();
+        self.apply_settings(&ctx);
+    }
+
+    /// Returns true if a new search should start.
+    fn draw_upgrade(&mut self, ui: &mut egui::Ui, u: &mut UpgradeState) -> bool {
+        let eco = self.eco();
+        let ecor = eco.as_deref();
+        let ex_per_div = ecor.map_or(100.0, |e| e.ex_per_div);
+        let p = &mut u.plan;
+        let mut search = false;
+
+        // ---- own item
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.label(RichText::new(p.item.name.to_uppercase()).color(rarity_color(p.item.rarity)).size(16.0));
+            if p.item.base != p.item.name {
+                ui.label(RichText::new(p.item.base.to_uppercase()).color(GOLD).size(13.0));
+            }
+        });
+        if !upgrade::supported(&p.item) {
+            ui.add_space(8.0);
+            ui.label(theme::dim("Upgrades gibt es nur für Ausrüstung: Waffen, Rüstung, Schmuck und Jewels."));
+            return false;
+        }
+        ui.add_space(4.0);
+
+        // ---- character
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Mein Charakter").color(GOLD));
+            match character_fields(ui, &mut self.draft.character) {
+                FieldFocus::Gained if self.view != View::Dashboard => {
+                    self.overlay_typing = true;
+                    win::focus_own();
+                }
+                FieldFocus::Lost if self.overlay_typing => {
+                    self.overlay_typing = false;
+                    win::focus_game();
+                }
+                _ => {}
+            }
+            if self.draft.character.level == 0 {
+                ui.label(RichText::new("Trag einmal dein Level und deine Attribute ein, dann auf „Suchen“. Die Werte bleiben gespeichert.").color(GOLD_BRIGHT).small());
+            } else {
+                ui.label(theme::dim("Zahl ziehen oder anklicken und tippen. 0 = nicht beachten.").small());
+            }
+            if p.gives.iter().any(|g| *g > 0) {
+                let list: Vec<String> =
+                    ["Str", "Dex", "Int"].iter().zip(p.gives).filter(|(_, g)| *g > 0).map(|(n, g)| format!("{g} {n}")).collect();
+                ui.checkbox(&mut p.worn, format!("Ich trage das Item: seine {} abziehen", list.join(" / ")))
+                    .on_hover_text("Diese Attribute kommen von deinem jetzigen Item. Sie fehlen dir, sobald du es gegen das neue tauschst.");
+            }
+        });
+        ui.add_space(4.0);
+
+        // ---- how much better
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Mindestens").color(TEXT));
+                ui.label(RichText::new(format!("{:.0} %", p.percent)).color(GOLD_BRIGHT).size(20.0).strong());
+                ui.label(RichText::new("besser als jetzt").color(TEXT));
+            });
+            ui.spacing_mut().slider_width = ui.available_width() - 8.0;
+            // the theme's widget fill equals the card's: give the rail its own colours
+            ui.visuals_mut().widgets.inactive.bg_fill = BORDER;
+            ui.visuals_mut().selection.bg_fill = GOLD;
+            ui.visuals_mut().slider_trailing_fill = true;
+            let r = ui.add(egui::Slider::new(&mut p.percent, 0.0..=upgrade::MAX_PERCENT).step_by(1.0).show_value(false));
+            // search once when the slider is released, not on every step (trade site rate limit)
+            search |= u.ready && (r.drag_stopped() || (r.changed() && !r.dragged()));
+        });
+        ui.add_space(4.0);
+
+        // ---- weapon / armour values
+        let percent = p.percent;
+        if !p.goals.is_empty() {
+            egui::Grid::new("upgrade_goals").num_columns(4).striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
+                for h in ["WERT", "JETZT", "GESUCHT", ""] {
+                    ui.label(RichText::new(h).color(TEXT_DIM).size(10.0));
+                }
+                ui.end_row();
+                for g in &mut p.goals {
+                    ui.checkbox(&mut g.enabled, g.label);
+                    ui.label(RichText::new(fmt_goal(g.key, g.value)).color(TEXT));
+                    let col = if g.enabled { GOLD_BRIGHT } else { TEXT_DIM };
+                    ui.label(RichText::new(format!("ab {}", fmt_goal(g.key, g.min(percent)))).color(col).strong());
+                    let text = if g.better { format!("+{percent:.0} %") } else { "wie jetzt".to_string() };
+                    if ui.small_button(text).on_hover_text("Umschalten: um den Regler-Wert besser / mindestens so gut wie jetzt").clicked() {
+                        g.better = !g.better;
+                    }
+                    ui.end_row();
+                }
+            });
+            if (upgrade::quality_factor(&p.item) - 1.0).abs() > 0.001 {
+                ui.label(theme::dim(format!("Gerechnet mit 20 % Qualität wie auf der Trade-Seite (dein Item hat {} %).", p.item.quality.unwrap_or(0))).small());
+            }
+        }
+
+        // ---- mods
+        if !u.ready {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(theme::dim("Lade Trade-Daten…"));
+            });
+        } else if !p.mods.is_empty() {
+            ui.add_space(4.0);
+            let by_mods = p.by_mods();
+            ui.label(RichText::new(if by_mods { "MODS" } else { "DIESE MODS BEHALTEN (OPTIONAL)" }).color(TEXT_DIM).size(10.5));
+            let mut changed = false;
+            for i in 0..p.mods.len() {
+                let min = p.mod_min(&p.mods[i]);
+                let m = &mut p.mods[i];
+                ui.horizontal_wrapped(|ui| {
+                    let col = if m.enabled { MAGIC } else { TEXT_DIM };
+                    changed |= ui.checkbox(&mut m.enabled, RichText::new(&m.display).color(col)).changed();
+                    if let (true, Some(v)) = (m.enabled, min) {
+                        ui.label(RichText::new(format!("ab {}", fmt_amount(v))).color(GOLD_BRIGHT).small());
+                    }
+                });
+            }
+            if changed {
+                p.mods_changed();
+            }
+            let on = p.mods_on();
+            if on > 1 {
+                ui.horizontal(|ui| {
+                    ui.label("Mindestens");
+                    if ui.small_button("–").clicked() {
+                        p.need = p.need.saturating_sub(1).max(1);
+                    }
+                    ui.label(RichText::new(p.need.to_string()).color(GOLD_BRIGHT).strong());
+                    if ui.small_button("+").clicked() {
+                        p.need = (p.need + 1).min(on);
+                    }
+                    ui.label(format!("von {on} Mods müssen passen"));
+                });
+            }
+        } else if p.goals.is_empty() {
+            ui.label(theme::dim("Keine durchsuchbaren Mods gefunden.").small());
+        }
+
+        // ---- options + actions
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut p.uniques, "Auch Uniques");
+            ui.checkbox(&mut p.corrupted, "Auch Corrupted");
+        });
+        let query = p.query(&self.draft.character, self.trade_status);
+        let outdated = u.searched.as_ref().is_some_and(|q| *q != query);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let free = u.ready && !matches!(u.trade, TradeState::Loading);
+            if ui.add_enabled(free, egui::Button::new(RichText::new("Suchen").color(GOLD_BRIGHT))).clicked() {
+                search = true;
+            }
+            if ui.add_enabled(u.ready, egui::Button::new("Auf Trade-Seite öffnen")).on_hover_text("Öffnet die Trade-Seite im Browser, alle Filter sind schon ausgefüllt").clicked() {
+                let league = self.sh.settings().league;
+                let url = match &u.trade {
+                    TradeState::Done(r) if !r.search_id.is_empty() && !outdated => trade::trade_url(&league, &r.search_id),
+                    _ => trade::query_link(&league, &query),
+                };
+                win::open_url(&url);
+            }
+            search |= status_combo(ui, &mut self.trade_status) && u.ready;
+        });
+        if outdated && !search {
+            ui.label(RichText::new("Filter geändert – auf „Suchen“ klicken").color(GOLD_BRIGHT).small());
+        }
+        ui.add_space(6.0);
+
+        // ---- results, cheapest first
+        match &u.trade {
+            TradeState::Idle => {}
+            TradeState::Loading => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    match crate::ratelimit::waiting_secs() {
+                        Some(s) => {
+                            ui.label(RichText::new(format!("Trade-Limit: warte {s} s …")).color(GOLD));
+                            ui.ctx().request_repaint_after(Duration::from_millis(250));
+                        }
+                        None => {
+                            ui.label(theme::dim("Suche auf dem Trade-Markt…"));
+                        }
+                    }
+                });
+            }
+            TradeState::Error(e) => {
+                ui.label(RichText::new(e).color(BAD));
+            }
+            TradeState::Done(r) if r.listings.is_empty() => {
+                ui.label(RichText::new("Keine Angebote gefunden. Stell den Regler niedriger oder nimm Haken raus.").color(TEXT));
+            }
+            TradeState::Done(r) => {
+                ui.label(theme::dim(format!("{} Treffer, die günstigsten zuerst (Maus drauf = ganzes Item)", r.total)).small());
+                let p = &u.plan;
+                let shown: Vec<&upgrade::Goal> = p.goals.iter().filter(|g| g.enabled).take(3).collect();
+                egui::Grid::new("upgrade_listings").num_columns(shown.len() + 3).striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
+                    let head = |ui: &mut egui::Ui, t: &str| ui.label(RichText::new(t).color(TEXT_DIM).size(10.0));
+                    head(ui, "PREIS");
+                    for g in &shown {
+                        head(ui, goal_short(g.key));
+                    }
+                    if shown.is_empty() {
+                        head(ui, "ITEM");
+                    }
+                    head(ui, "LEVEL");
+                    head(ui, "GELISTET");
+                    ui.end_row();
+                    for l in &r.listings {
+                        let d = &l.details;
+                        let tip = listing_tip(d);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 3.0;
+                            price_label(ui, &self.icons, ecor, &fmt_amount(l.amount), &l.currency, 13.0, GOLD_BRIGHT);
+                        })
+                        .response
+                        .on_hover_text(match l.div {
+                            Some(v) => format!("≈ {}\n\n{tip}", crate::economy::format_price(v, ex_per_div)),
+                            None => tip.clone(),
+                        });
+                        for g in &shown {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                match d.value(g.key) {
+                                    Some(v) => {
+                                        ui.label(RichText::new(fmt_goal(g.key, v)).color(TEXT));
+                                        let gain = (v / g.value - 1.0) * 100.0;
+                                        if gain.round() != 0.0 {
+                                            ui.label(RichText::new(format!("{gain:+.0}%")).color(if gain > 0.0 { GOOD } else { BAD }).small());
+                                        }
+                                    }
+                                    None => {
+                                        ui.label(theme::dim("-"));
+                                    }
+                                }
+                            })
+                            .response
+                            .on_hover_text(&tip);
+                        }
+                        if shown.is_empty() {
+                            ui.label(RichText::new(if d.name.is_empty() { &d.base } else { &d.name }).color(TEXT)).on_hover_text(&tip);
+                        }
+                        ui.label(RichText::new(d.level.map_or("-".into(), |v| v.to_string())).color(TEXT)).on_hover_text(&tip);
+                        ui.horizontal(|ui| {
+                            dot(ui, if l.online { GOOD } else { TEXT_DIM }, l.online);
+                            ui.label(theme::dim(&l.indexed).small());
+                        });
+                        ui.end_row();
+                    }
+                });
+            }
+        }
+        search
+    }
+
     fn body_ritual(&mut self, ui: &mut egui::Ui) {
         if let Some((View::Ritual, note)) = &self.scan_note {
             ui.label(theme::dim(note));
@@ -2262,6 +2648,7 @@ fn apply_hotkeys(s: &Settings) -> Vec<String> {
     hotkeys::set_bindings(
         &[
             (Action::PriceCheck, h.price_check.as_str()),
+            (Action::Upgrade, h.upgrade.as_str()),
             (Action::RitualLoot, h.ritual_loot.as_str()),
             (Action::RevealMods, h.reveal_mods.as_str()),
             (Action::RuneRewards, h.rune_rewards.as_str()),
@@ -2411,6 +2798,91 @@ fn icon_button(ui: &mut egui::Ui, kind: IconKind) -> egui::Response {
         }
     }
     resp
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum FieldFocus {
+    Same,
+    Gained,
+    Lost,
+}
+
+/// Level / Str / Dex / Int boxes; reports when the user starts or stops typing in one of them.
+fn character_fields(ui: &mut egui::Ui, c: &mut crate::settings::Character) -> FieldFocus {
+    let mut focus = FieldFocus::Same;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        for (label, v, max) in [("Level", &mut c.level, 100), ("Str", &mut c.strength, 2000), ("Dex", &mut c.dexterity, 2000), ("Int", &mut c.intelligence, 2000)] {
+            ui.label(theme::dim(label));
+            let r = ui.add_sized([50.0, 24.0], egui::DragValue::new(v).range(0..=max).speed(0.3));
+            if r.clicked() || r.gained_focus() {
+                focus = FieldFocus::Gained;
+            } else if r.lost_focus() && focus == FieldFocus::Same {
+                focus = FieldFocus::Lost;
+            }
+            ui.add_space(5.0);
+        }
+    });
+    focus
+}
+
+/// Listing status of both trade searches; true if the user picked another one.
+fn status_combo(ui: &mut egui::Ui, status: &mut &'static str) -> bool {
+    let mut changed = false;
+    egui::ComboBox::from_id_salt("trade_status")
+        .selected_text(trade::STATUS_OPTIONS.iter().find(|o| o.0 == *status).map_or("", |o| o.1))
+        .width(104.0)
+        .show_ui(ui, |ui| {
+            for (k, l) in trade::STATUS_OPTIONS {
+                if ui.selectable_label(*status == *k, *l).clicked() && *status != *k {
+                    *status = k;
+                    changed = true;
+                }
+            }
+        });
+    changed
+}
+
+fn goal_short(key: &str) -> &'static str {
+    match key {
+        "dps" => "DPS",
+        "pdps" => "PHYS. DPS",
+        "edps" => "ELE. DPS",
+        "aps" => "APS",
+        "crit" => "KRIT",
+        "ar" => "ARMOUR",
+        "ev" => "EVASION",
+        "es" => "ES",
+        "ward" => "WARD",
+        "block" => "BLOCK",
+        _ => "SPIRIT",
+    }
+}
+
+fn fmt_goal(key: &str, v: f64) -> String {
+    match key {
+        "aps" => format!("{v:.2}"),
+        "crit" => format!("{v:.2} %"),
+        "dps" | "pdps" | "edps" => format!("{v:.1}"),
+        _ => format!("{v:.0}"),
+    }
+}
+
+/// Tooltip of a listing: name, requirements and mods.
+fn listing_tip(d: &trade::ListingDetails) -> String {
+    let mut out = if d.name.is_empty() { d.base.clone() } else { format!("{}\n{}", d.name, d.base) };
+    let mut req: Vec<String> = d.level.map(|l| format!("Level {l}")).into_iter().collect();
+    req.extend(["Str", "Dex", "Int"].iter().zip(d.attrs).filter(|(_, v)| *v > 0).map(|(n, v)| format!("{v} {n}")));
+    if !req.is_empty() {
+        out += &format!("\nBenötigt: {}", req.join(", "));
+    }
+    if d.corrupted {
+        out += "\nCorrupted";
+    }
+    if !d.mods.is_empty() {
+        out += &format!("\n\n{}", d.mods.join("\n"));
+    }
+    out
 }
 
 /// One trade filter row: [x] Tag | text + margin slider | min | max | tier.

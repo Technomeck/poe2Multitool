@@ -16,6 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     PriceCheck,
+    Upgrade,
     RitualLoot,
     RevealMods,
     RuneRewards,

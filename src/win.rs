@@ -212,6 +212,13 @@ pub fn minimize(h: Hwnd) {
     }
 }
 
+/// Gives our overlay the keyboard (it normally leaves it to the game), e.g. to type a number.
+pub fn focus_own() {
+    unsafe {
+        let _ = SetForegroundWindow(own_hwnd().raw());
+    }
+}
+
 pub fn focus_game() {
     if let Some(g) = game_window() {
         unsafe {
