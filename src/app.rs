@@ -43,6 +43,7 @@ enum Page {
     Economy,
     Ritual,
     Runes,
+    Essences,
     Reveal,
     Instill,
     Settings,
@@ -161,6 +162,8 @@ pub struct App {
     hotkey_errors: Vec<String>,
     search_ritual: String,
     search_runes: String,
+    essences: Option<(Result<crate::essences::EssenceScan, String>, win::Rect)>,
+    search_essences: String,
     search_instill: String,
     instill_by_emotion: bool,
     instill_pick: [Option<u8>; 3],
@@ -276,6 +279,8 @@ impl App {
             hotkey_errors,
             search_ritual: String::new(),
             search_runes: String::new(),
+            essences: None,
+            search_essences: String::new(),
             search_instill: String::new(),
             instill_by_emotion: false,
             instill_pick: [None; 3],
@@ -423,6 +428,7 @@ impl App {
                 }
                 Msg::Reveal(r) => self.reveal = Some(r),
                 Msg::Runes(r, rect) => self.runes = Some((r, rect)),
+                Msg::Essences(r, rect) => self.essences = Some((r, rect)),
                 Msg::RitualProgress(d, t) => self.ritual_progress = Some((d, t)),
                 Msg::Ritual(r) => {
 
@@ -714,6 +720,7 @@ impl App {
                 View::Upgrade => Page::Upgrade,
                 View::Ritual => Page::Ritual,
                 View::Runes => Page::Runes,
+                View::Essences => Page::Essences,
                 View::Reveal => Page::Reveal,
                 View::Instill => Page::Instill,
                 View::Dashboard => Page::Overview,
@@ -759,6 +766,7 @@ impl App {
                     (Page::Ritual, "Ritual Loot"),
                     (Page::Reveal, "Reveal Mods"),
                     (Page::Runes, "Rune Rewards"),
+                    (Page::Essences, "Essences"),
                     (Page::Instill, "Instilling"),
                 ];
                 for (p, label) in items {
@@ -789,6 +797,10 @@ impl App {
                     Page::Runes => {
                         page_header(ui, "Rune Rewards", &self.hk(|h| &h.rune_rewards), "Aktuelle Marktwerte aller Runen, damit du bei Runen-Belohnungen schnell die wertvollste wählst.");
                         self.body_runes(ui);
+                    }
+                    Page::Essences => {
+                        page_header(ui, "Essences", &self.hk(|h| &h.essences), "Öffne im Spiel den Essence-Tab deiner Truhe und drücke den Hotkey: Auf der größten Stufe, die du von jeder Essence hast, steht ihr Marktwert pro Stück. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
+                        self.body_essences(ui);
                     }
                     Page::Reveal => {
                         page_header(ui, "Reveal Mods", &self.hk(|h| &h.reveal_mods), "Öffne im Spiel die Auswahl der drei aufgedeckten (desecrated) Modifier und drücke den Hotkey. Die Texte werden per Windows-Texterkennung gelesen und mit Tier angezeigt.");
@@ -1040,6 +1052,7 @@ impl App {
                 View::Upgrade => self.body_upgrade(ui),
                 View::Ritual => self.body_ritual(ui),
                 View::Runes => self.body_runes(ui),
+                View::Essences => self.body_essences(ui),
                 View::Reveal => self.body_reveal(ui),
                 View::Instill => self.body_instill(ui),
                 View::Dashboard => {}
@@ -1109,6 +1122,7 @@ impl App {
                     ("Ritual Loot", &s.hotkeys.ritual_loot, "Ritual-Belohnungen bewerten"),
                     ("Reveal Mods", &s.hotkeys.reveal_mods, "Aufgedeckte Mods scannen"),
                     ("Rune Rewards", &s.hotkeys.rune_rewards, "Runen-Werte"),
+                    ("Essences", &s.hotkeys.essences, "Essence-Tab in der Truhe bewerten"),
                     ("Instilling", &s.hotkeys.instilling, "Instilling-Rechner"),
                     ("Dashboard", &s.hotkeys.dashboard, "Dieses Fenster ein/aus"),
                 ];
@@ -1209,7 +1223,7 @@ impl App {
                 ui.label("Overlay-Größe");
                 ui.add(egui::Slider::new(&mut self.draft.overlay_scale, 0.7..=1.6).step_by(0.05).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)));
                 ui.end_row();
-                ui.label("Ritual-Schwelle");
+                ui.label("Gold ab").on_hover_text("Ritual Loot und Essences: ab diesem Wert golden hervorheben");
                 ui.add(egui::DragValue::new(&mut self.draft.ritual_threshold_ex).range(0.0..=100000.0).speed(0.5).suffix(" ex"));
                 ui.end_row();
                 ui.label("Fensterpositionen");
@@ -1278,12 +1292,13 @@ impl App {
 
     /// One row per action: name, current keys, "Ändern" (records the next key press), "×" (off).
     fn hotkey_rows(&mut self, ui: &mut egui::Ui) {
-        const ROWS: [(&str, &str); 7] = [
+        const ROWS: [(&str, &str); 8] = [
             ("Price Check", "Maus über ein Item halten"),
             ("Upgrade Item", "Maus über dein Item halten"),
             ("Ritual Loot", "Favours-Fenster bewerten"),
             ("Reveal Mods", "Aufgedeckte Mods scannen"),
             ("Rune Rewards", "Runen-Belohnungen bewerten"),
+            ("Essences", "Essence-Tab in der Truhe bewerten"),
             ("Instilling", "Instilling-Rechner"),
             ("Dashboard", "Dieses Fenster ein/aus"),
         ];
@@ -1294,7 +1309,8 @@ impl App {
                 2 => &mut h.ritual_loot,
                 3 => &mut h.reveal_mods,
                 4 => &mut h.rune_rewards,
-                5 => &mut h.instilling,
+                5 => &mut h.essences,
+                6 => &mut h.instilling,
                 _ => &mut h.dashboard,
             }
         }
@@ -2551,6 +2567,54 @@ impl App {
         self.search_runes = search;
     }
 
+    /// Transparent window over the essence stash tab: one value badge on the biggest owned tier of each essence.
+    fn ui_essence_badges(&self, ui: &mut egui::Ui, scan: &crate::essences::EssenceScan, rect: win::Rect) {
+        let ppp = ui.ctx().pixels_per_point();
+        let ex_per_div = self.eco().map_or(100.0, |e| e.ex_per_div.max(1.0));
+        let threshold = self.sh.settings.read().unwrap().ritual_threshold_ex as f64;
+        let origin = ui.max_rect().min;
+        let size = egui::vec2(scan.slot, scan.slot * 0.34) / ppp;
+        for c in &scan.cells {
+            // at the bottom of the slot, so the stack size stays readable
+            let bottom = origin + egui::vec2((c.x - rect.x) as f32, (c.y - rect.y) as f32 + scan.slot * 0.5) / ppp;
+            let r = egui::Rect::from_min_size(bottom - egui::vec2(size.x / 2.0, size.y), size);
+            let ex = c.item.as_ref().map(|i| i.div * ex_per_div);
+            let (text, color, border) = match ex {
+                Some(ex) => {
+                    let value = if ex >= ex_per_div {
+                        format!("{:.1} div", ex / ex_per_div)
+                    } else if ex >= 10.0 {
+                        format!("{ex:.0} ex")
+                    } else {
+                        format!("{ex:.1} ex")
+                    };
+                    let (color, border) = match ex {
+                        ex if ex >= threshold => (GOLD_BRIGHT, GOLD_BRIGHT),
+                        ex if ex < 1.0 => (TEXT_DIM, BORDER_BRIGHT),
+                        _ => (TEXT, BORDER_BRIGHT),
+                    };
+                    (if c.rough() { format!("~{value}") } else { value }, color, border)
+                }
+                None => ("?".to_string(), TEXT_DIM, BORDER_BRIGHT),
+            };
+            let painter = ui.painter();
+            painter.rect_filled(r, 3.0, Color32::from_rgba_unmultiplied(14, 12, 10, 235));
+            painter.rect_stroke(r, 3.0, Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+            painter.text(r.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(size.y * 0.72), color);
+        }
+    }
+
+    fn body_essences(&mut self, ui: &mut egui::Ui) {
+        if let Some((Err(e), _)) = &self.essences {
+            ui.label(RichText::new(e).color(BAD));
+            ui.label(theme::dim(format!("Tipp: Essence-Tab in der Truhe öffnen und {} drücken. Unten alle Essence-Preise.", self.sh.settings().hotkeys.essences)).small());
+            ui.add_space(6.0);
+        }
+        let mut search = std::mem::take(&mut self.search_essences);
+        self.price_table(ui, &["Essences"], &mut search, None);
+        self.search_essences = search;
+    }
+
     /// Searchable, value-sorted price list of one or more poe.ninja categories (virtualised rows).
     fn price_table(&mut self, ui: &mut egui::Ui, cats: &[&str], search: &mut String, threshold_ex: Option<f32>) {
         let Some(eco) = self.eco() else {
@@ -2820,6 +2884,13 @@ impl eframe::App for App {
                 return;
             }
         }
+        if view == View::Essences {
+            if let Some((Ok(scan), rect)) = &self.essences {
+                let (scan, rect) = (scan.clone(), *rect);
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| self.ui_essence_badges(ui, &scan, rect));
+                return;
+            }
+        }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
             theme::window_frame().show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
@@ -2968,6 +3039,7 @@ fn apply_hotkeys(s: &Settings) -> Vec<String> {
             (Action::RitualLoot, h.ritual_loot.as_str()),
             (Action::RevealMods, h.reveal_mods.as_str()),
             (Action::RuneRewards, h.rune_rewards.as_str()),
+            (Action::Essences, h.essences.as_str()),
             (Action::Instilling, h.instilling.as_str()),
             (Action::Dashboard, h.dashboard.as_str()),
         ],

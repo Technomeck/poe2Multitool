@@ -38,6 +38,7 @@ pub struct Hotkeys {
     pub ritual_loot: String,
     pub reveal_mods: String,
     pub rune_rewards: String,
+    pub essences: String,
     pub instilling: String,
     pub dashboard: String,
 }
@@ -50,6 +51,7 @@ impl Default for Hotkeys {
             ritual_loot: "F5".into(),
             reveal_mods: "F9".into(),
             rune_rewards: "F6".into(),
+            essences: "F10".into(),
             instilling: "Ctrl+Shift+CapsLock".into(),
             dashboard: "Ctrl+Shift+F12".into(),
         }
@@ -78,7 +80,7 @@ pub struct Settings {
     /// Bargain finder: highest price and its currency ("divine" / "exalted" / "chaos").
     pub deal_budget: f64,
     pub deal_unit: String,
-    /// Ritual Loot: highlight rewards worth at least this many Exalted Orbs.
+    /// Ritual Loot and Essences: highlight items worth at least this many Exalted Orbs.
     pub ritual_threshold_ex: f32,
     /// Copy items with Ctrl+Alt+C (advanced description with mod tiers).
     pub advanced_copy: bool,

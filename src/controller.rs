@@ -22,6 +22,7 @@ pub enum View {
     Ritual,
     Reveal,
     Runes,
+    Essences,
     Instill,
 }
 
@@ -35,6 +36,7 @@ impl View {
             View::Ritual => (440.0, 620.0),
             View::Reveal => (460.0, 380.0),
             View::Runes => (440.0, 620.0),
+            View::Essences => (440.0, 620.0),
             View::Instill => (520.0, 620.0),
         }
     }
@@ -47,6 +49,7 @@ impl View {
             View::Ritual => "Ritual Loot",
             View::Reveal => "Reveal Mods",
             View::Runes => "Rune Rewards",
+            View::Essences => "Essences",
             View::Instill => "Instilling",
         }
     }
@@ -75,6 +78,8 @@ pub enum Msg {
     RitualProgress(usize, usize),
     /// rune scan + the screen rectangle of the badge strip window
     Runes(Result<crate::runes::RuneScan, String>, Rect),
+    /// essence tab scan + the screen rectangle of the badge window
+    Essences(Result<crate::essences::EssenceScan, String>, Rect),
     Ritual(Result<crate::ritual::ScanResult, String>),
 
     #[allow(dead_code)] // status text for the Ritual/Rune screen scans
@@ -126,7 +131,7 @@ impl Shared {
 
     /// Remembers where the user put the window for `view` (used on every later show).
     pub fn remember_rect(&self, view: View, r: Rect) {
-        if view == View::Runes || r.w < 100 || r.h < 100 {
+        if matches!(view, View::Runes | View::Essences) || r.w < 100 || r.h < 100 {
             return;
         }
         let mut map = self.rects.lock().unwrap();
@@ -219,6 +224,7 @@ impl Shared {
         let mut cur = self.view.lock().unwrap();
         *cur = (view, true);
         self.send(Msg::SetView(view));
+        win::set_click_through(self.hwnd, false);
         win::show_at(self.hwnd, Rect { x, y, w, h }, view != View::Dashboard);
         hotkeys::set_overlay_open(view != View::Dashboard);
         drop(cur);
@@ -279,6 +285,7 @@ fn handle(sh: &Arc<Shared>, action: Action) {
         Action::Instilling => toggle(sh, View::Instill),
         Action::RitualLoot => ritual_scan(sh),
         Action::RuneRewards => rune_scan(sh),
+        Action::Essences => essence_scan(sh),
         Action::RevealMods => reveal_scan(sh),
     }
 }
@@ -467,6 +474,50 @@ fn rune_scan(sh: &Arc<Shared>) {
             // normal panel in the middle of the game so it doesn't cover the reward list
             let place = game.map(|g| (g.x + (g.w as f32 * 0.40) as i32, g.y + (g.h as f32 * 0.15) as i32));
             sh.show_placed(View::Runes, None, place);
+        }
+    }
+}
+
+/// F10: price badges on the essence stash tab (F10 again closes).
+fn essence_scan(sh: &Arc<Shared>) {
+    let (view, visible) = sh.current();
+    if visible && view == View::Essences {
+        sh.hide();
+        return;
+    }
+    if visible && view != View::Dashboard {
+        win::hide(sh.hwnd);
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+    let game = win::game_window().and_then(win::client_rect).filter(|r| r.w > 0 && r.h > 0);
+    let res = (|| -> Result<(crate::essences::EssenceScan, Rect), String> {
+        let game = game.ok_or("Path of Exile 2 wurde nicht gefunden")?;
+        let img = capture_game(sh, "essences")?;
+        let eco = sh.economy.get().ok_or("Preisdaten werden noch geladen – gleich nochmal versuchen")?;
+        let scan = crate::essences::scan(&img, (game.x, game.y), &eco)?;
+        // just big enough for all badges
+        let half = (scan.slot * 0.6) as i32;
+        let (xs, ys) = (|| scan.cells.iter().map(|c| c.x), || scan.cells.iter().map(|c| c.y));
+        let (x, y) = (xs().min().unwrap_or(0) - half, ys().min().unwrap_or(0) - half);
+        let rect = Rect { x, y, w: xs().max().unwrap_or(0) + half - x, h: ys().max().unwrap_or(0) + half - y };
+        Ok((scan, rect))
+    })();
+    match res {
+        Ok((scan, rect)) => {
+            for c in &scan.cells {
+                log::info!("  {} = {:?} div", c.name, c.item.as_ref().map(|i| i.div));
+            }
+            sh.send(Msg::Essences(Ok(scan), rect));
+            sh.show_rect(View::Essences, rect);
+            // the badges lie on top of the items: the stash must stay usable
+            win::set_click_through(sh.hwnd, true);
+        }
+        Err(e) => {
+            log::info!("essence scan failed: {e}");
+            sh.send(Msg::Essences(Err(e), Rect::default()));
+            // next to the stash panel
+            let place = game.map(|g| (g.x + (g.w as f32 * 0.40) as i32, g.y + (g.h as f32 * 0.15) as i32));
+            sh.show_placed(View::Essences, None, place);
         }
     }
 }

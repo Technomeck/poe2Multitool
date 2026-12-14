@@ -6,6 +6,7 @@ mod character;
 mod controller;
 mod deals;
 mod economy;
+mod essences;
 mod gamedata;
 mod hotkeys;
 mod http;
@@ -27,7 +28,7 @@ mod win;
 use eframe::egui;
 
 fn main() -> eframe::Result<()> {
-    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes|character> <screenshot> <report.txt>
+    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes|essences|character> <screenshot> <report.txt>
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 5 && args[1] == "--test-scan" {
         let report = test_scan(&args[2], &args[3]).unwrap_or_else(|e| format!("FEHLER: {e}"));
@@ -97,6 +98,16 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
                 );
             }
         }
+        "essences" => {
+            let r = essences::scan(&img, (0, 0), &eco)?;
+            for l in &r.debug_lines {
+                let _ = writeln!(out, "  {l}");
+            }
+            for c in &r.cells {
+                let price = c.item.as_ref().map_or("-".into(), |i| eco.format(i.div));
+                let _ = writeln!(out, "({:4},{:4}) {} = {}{price}", c.x, c.y, c.name, if c.rough() { "~" } else { "" });
+            }
+        }
         "ritual" => {
             let db = ritual::icon_db(&eco, |_, _| {})?;
             let r = ritual::scan(&img, (0, 0), &db)?;
@@ -108,7 +119,7 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
                 }
             }
         }
-        _ => return Err("Art muss ritual, runes oder character sein".into()),
+        _ => return Err("Art muss ritual, runes, essences oder character sein".into()),
     }
     Ok(out)
 }

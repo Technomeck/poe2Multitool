@@ -168,6 +168,18 @@ pub fn set_overlay_style(h: Hwnd, overlay: bool) {
     }
 }
 
+/// Lets mouse clicks pass through the overlay to the game below.
+pub fn set_click_through(h: Hwnd, on: bool) {
+    unsafe {
+        let ex = GetWindowLongPtrW(h.raw(), GWL_EXSTYLE);
+        let bits = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
+        let new_ex = if on { ex | bits } else { ex & !bits };
+        if new_ex != ex {
+            SetWindowLongPtrW(h.raw(), GWL_EXSTYLE, new_ex);
+        }
+    }
+}
+
 /// Moves/resizes and shows the window without blocking the calling thread.
 pub fn show_at(h: Hwnd, r: Rect, overlay: bool) {
     unsafe {

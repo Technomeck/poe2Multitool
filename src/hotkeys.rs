@@ -20,6 +20,7 @@ pub enum Action {
     RitualLoot,
     RevealMods,
     RuneRewards,
+    Essences,
     Instilling,
     Dashboard,
     /// The game's character panel key (plain C) was pressed (not swallowed).
