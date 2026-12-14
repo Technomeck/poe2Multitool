@@ -3,6 +3,15 @@
 Neueste Version oben. Der Abschnitt einer Version wird beim Release automatisch zur
 Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was ist neu“.
 
+## 0.1.8 – 2026-12-14
+
+### Neu: Preiswecker
+- Neuer Reiter „Preiswecker“: Wunschkurs für ein Currency-Exchange-Item einstellen, z. B. „Kaufen: 1 Chaos Orb für höchstens 2 Exalted“ oder „Verkaufen: 1 Divine Orb für mindestens 120 Exalted“
+- Sobald der Kurs erreicht ist, erscheint oben im Spiel eine kleine Benachrichtigung mit Ton – ohne dem Spiel den Fokus zu nehmen. Ist gerade ein anderes Overlay offen (z. B. Price Check), wartet sie, bis es geschlossen ist
+- Die Kurse kommen von poe.ninja und werden alle 5 Minuten geprüft, solange ein Wecker aktiv ist. Ein Wecker meldet sich einmal und ist wieder scharf, sobald sich der Kurs zurückbewegt
+- In der Economy-Liste stellt die Glocke neben jedem Eintrag direkt einen Wecker zum aktuellen Kurs
+- „Test-Benachrichtigung“ zeigt, wie die Meldung im Spiel aussieht
+
 ## 0.1.7 – 2026-12-14
 
 ### Ritual Loot

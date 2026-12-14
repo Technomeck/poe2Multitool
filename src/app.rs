@@ -1,6 +1,7 @@
 //! egui UI: one borderless window that is either the dashboard (normal app window) or a
 //! small always-on-top overlay next to the game. Hidden when not in use = no rendering cost.
 
+use crate::alerts::{Alerts, PriceAlert, Side};
 use crate::controller::{self, Msg, RevealHit, Shared, View};
 use crate::economy::{Economy, EconomyData};
 use crate::gamedata::{self, Recipe, EMOTIONS};
@@ -38,6 +39,7 @@ enum Page {
     Overview,
     Price,
     Economy,
+    Alerts,
     Ritual,
     Runes,
     Reveal,
@@ -130,6 +132,9 @@ pub struct App {
     paste_text: String,
     first_frame: bool,
     eco_view: EcoView,
+    /// "Neuer Wecker" form on the Preiswecker page
+    alert_form: PriceAlert,
+    alert_search: String,
     /// hotkey row currently waiting for a key press, and its start time
     hk_record: Option<(usize, Instant)>,
     /// feedback below the hotkey rows: (row, text, is_error)
@@ -148,8 +153,10 @@ impl App {
         theme::apply(&ctx, settings.overlay_scale);
 
         let economy = Arc::new(Economy::default());
+        let alerts = Arc::new(Alerts::load());
         let (tx, rx) = channel();
-        let sh = Arc::new(Shared::new(hwnd, settings.clone(), economy.clone(), tx, ctx.clone()));
+        let sh = Arc::new(Shared::new(hwnd, settings.clone(), economy.clone(), alerts, tx, ctx.clone()));
+        crate::alerts::spawn(sh.clone());
 
         // hotkeys -> controller thread
         let (atx, arx) = channel::<Action>();
@@ -228,6 +235,8 @@ impl App {
             paste_text: String::new(),
             first_frame: true,
             eco_view: EcoView::default(),
+            alert_form: PriceAlert::default(),
+            alert_search: String::new(),
             hk_record: None,
             hk_msg: None,
             win_drag: None,
@@ -381,6 +390,7 @@ impl App {
         }
         if old.league != new.league {
             self.ensure_economy();
+            self.sh.alerts.check_now();
         }
     }
 
@@ -490,7 +500,15 @@ impl App {
             egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(8.0, 4.0))).layout(Layout::right_to_left(Align::Center)),
         );
         let close = icon_button(&mut child, IconKind::Close);
-        if close.on_hover_text(if overlay { "Schließen (Esc)" } else { "Schließen – läuft im Tray weiter" }).clicked() {
+        let close_hint = match (overlay, self.view) {
+            (true, View::Alert) => "Schließen",
+            (true, _) => "Schließen (Esc)",
+            _ => "Schließen – läuft im Tray weiter",
+        };
+        if close.on_hover_text(close_hint).clicked() {
+            if self.view == View::Alert {
+                self.sh.alerts.dismiss(&self.sh);
+            }
             self.sh.hide();
             if overlay {
                 win::focus_game();
@@ -507,8 +525,12 @@ impl App {
                 View::Runes => Page::Runes,
                 View::Reveal => Page::Reveal,
                 View::Instill => Page::Instill,
+                View::Alert => Page::Alerts,
                 View::Dashboard => Page::Overview,
             };
+            if self.view == View::Alert {
+                self.sh.alerts.dismiss(&self.sh);
+            }
             self.sh.show(View::Dashboard, None);
         }
         if !overlay {
@@ -546,6 +568,7 @@ impl App {
                     (Page::Overview, "Übersicht"),
                     (Page::Price, "Price Checker"),
                     (Page::Economy, "Economy"),
+                    (Page::Alerts, "Preiswecker"),
                     (Page::Ritual, "Ritual Loot"),
                     (Page::Reveal, "Reveal Mods"),
                     (Page::Runes, "Rune Rewards"),
@@ -567,10 +590,12 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(egui::Margin::same(18)))
             .show_inside(ui, |ui| {
+                self.alert_banner(ui);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.page {
                     Page::Overview => self.page_overview(ui),
                     Page::Price => self.page_price(ui),
                     Page::Economy => self.page_economy(ui),
+                    Page::Alerts => self.page_alerts(ui),
                     Page::Ritual => {
                         page_header(ui, "Ritual Loot", &self.hk(|h| &h.ritual_loot), "Werte der Ritual-Belohnungen (Omens) auf einen Blick. Belohnungen über deiner Schwelle werden hervorgehoben. Für Uniques im Favours-Fenster: Maus drauf und Price-Check-Hotkey drücken.");
                         self.body_ritual(ui);
@@ -740,6 +765,8 @@ impl App {
         }
         let unit = v.unit;
         let row_h = 34.0;
+        // bell in a row: open the Preiswecker form for that item, at today's rate
+        let mut alert_pick: Option<(String, &str)> = None;
         egui::ScrollArea::vertical().id_salt("eco_rows").auto_shrink([false, true]).max_height(ui.available_height().max(260.0)).show_rows(
             ui,
             row_h,
@@ -756,8 +783,13 @@ impl App {
                             ui.horizontal_centered(|ui| {
                                 icons.show(ui, &e.icon, 26.0);
                                 let w_name = (ui.available_width() - w_val - w_trend - w_vol - 3.0 * ui.spacing().item_spacing.x).max(120.0);
-                                ui.allocate_ui_with_layout(egui::vec2(w_name, row_h - 4.0), Layout::left_to_right(Align::Center), |ui| {
-                                    ui.add(egui::Label::new(RichText::new(&e.name).color(TEXT)).truncate());
+                                ui.allocate_ui_with_layout(egui::vec2(w_name, row_h - 4.0), Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.small_button("🔔").on_hover_text(format!("Preiswecker für {} stellen", e.name)).clicked() {
+                                        alert_pick = Some((e.name.clone(), unit));
+                                    }
+                                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                        ui.add(egui::Label::new(RichText::new(&e.name).color(TEXT)).truncate());
+                                    });
                                 });
                                 let value = e.div * unit_rate;
                                 let r = ui
@@ -794,6 +826,240 @@ impl App {
                 }
             },
         );
+        if let Some((name, unit)) = alert_pick {
+            // paying with the item itself makes no sense: Exalted, or Chaos for the Exalted Orb
+            let mut cur = if unit == "divine" && eco.find(&name).is_some_and(|e| e.div < 0.2) { "exalted" } else { unit };
+            if trade::currency_name(cur) == Some(name.as_str()) {
+                cur = if cur == "exalted" { "chaos" } else { "exalted" };
+            }
+            let f = &mut self.alert_form;
+            f.item = name;
+            f.currency = cur.to_string();
+            f.target = self.sh.alerts.price(f, Some(&eco)).map_or(1.0, |p| round_sig(p, 3));
+            self.page = Page::Alerts;
+        }
+    }
+
+    /// Preiswecker: wished Currency-Exchange rates, checked in the background.
+    fn page_alerts(&mut self, ui: &mut egui::Ui) {
+        page_header(
+            ui,
+            "Preiswecker",
+            "",
+            "Stell deinen Wunschkurs ein: Sobald er im Currency Exchange erreicht ist, erscheint oben im Spiel eine Benachrichtigung mit Ton. Die Kurse kommen von poe.ninja und werden alle 5 Minuten geprüft, solange ein Wecker aktiv ist.",
+        );
+        ui.ctx().request_repaint_after(Duration::from_secs(30));
+        let eco = self.eco();
+        let ecor = eco.as_deref();
+        let al = self.sh.alerts.clone();
+        let icons = &self.icons;
+
+        // ---- new alert
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Neuer Wecker").color(GOLD));
+            ui.add_space(4.0);
+            let f = &mut self.alert_form;
+            ui.horizontal(|ui| {
+                if ui.selectable_label(f.side == Side::Buy, "Kaufen").on_hover_text("Benachrichtigen, sobald 1 Stück höchstens deinen Wunschpreis kostet").clicked() {
+                    f.side = Side::Buy;
+                }
+                if ui.selectable_label(f.side == Side::Sell, "Verkaufen").on_hover_text("Benachrichtigen, sobald 1 Stück mindestens deinen Wunschpreis wert ist").clicked() {
+                    f.side = Side::Sell;
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("1 ×").color(TEXT).size(15.0));
+                alert_item_picker(ui, &mut f.item, &mut self.alert_search, icons, ecor);
+                ui.label(RichText::new(if f.side == Side::Buy { "für höchstens" } else { "für mindestens" }).color(TEXT));
+                ui.add(egui::DragValue::new(&mut f.target).range(0.0001..=1_000_000.0).speed(0.02).max_decimals(4));
+                for cur in crate::alerts::PAY_CURRENCIES {
+                    if ui.selectable_label(f.currency == *cur, unit_short(cur)).clicked() {
+                        f.currency = cur.to_string();
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            let price = al.price(f, ecor);
+            ui.horizontal(|ui| match price {
+                Some(p) => {
+                    let met = f.is_met(p);
+                    ui.label(theme::dim("Aktuell:"));
+                    ui.label(RichText::new(format!("1 {} = {} {}", f.item, fmt_rate(p), unit_short(&f.currency))).color(if met { GOOD } else { TEXT }));
+                    if p > 0.0 && p < 1.0 {
+                        ui.label(theme::dim(format!("(1 {} = {} × {})", unit_short(&f.currency), fmt_rate(1.0 / p), f.item)).small());
+                    }
+                    if met {
+                        ui.label(RichText::new("– jetzt schon erreicht").color(GOOD));
+                    }
+                    if ui.small_button("Kurs übernehmen").on_hover_text("Trägt den aktuellen Kurs als Wunschpreis ein").clicked() {
+                        f.target = round_sig(p, 3);
+                    }
+                }
+                None => {
+                    ui.label(theme::dim("Für dieses Item gibt es gerade keinen Kurs."));
+                }
+            });
+            ui.add_space(6.0);
+            let valid = f.target > 0.0 && price.is_some();
+            if ui.add_enabled(valid, egui::Button::new(RichText::new("Wecker stellen").color(GOLD_BRIGHT))).clicked() {
+                al.add(f.clone());
+            }
+        });
+        ui.add_space(10.0);
+
+        // ---- existing alerts
+        let list = al.list();
+        let rates = al.rates();
+        let now = crate::http::now_secs();
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Deine Wecker").color(GOLD));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.small_button("Test-Benachrichtigung").on_hover_text("Zeigt die Benachrichtigung so, wie sie im Spiel erscheint").clicked() {
+                        al.test_toast(&self.sh);
+                    }
+                    if ui.small_button("Jetzt prüfen").on_hover_text("Lädt die Kurse sofort neu").clicked() {
+                        al.check_now();
+                    }
+                });
+            });
+            ui.add_space(4.0);
+            if list.is_empty() {
+                ui.label(theme::dim("Noch kein Wecker gestellt."));
+            }
+            for (i, a) in list.iter().enumerate() {
+                let price = al.price(a, ecor);
+                let met = price.is_some_and(|p| a.is_met(p));
+                egui::Frame::new()
+                    .fill(if i % 2 == 0 { Color32::from_rgba_unmultiplied(255, 255, 255, 5) } else { Color32::TRANSPARENT })
+                    .corner_radius(4)
+                    .inner_margin(egui::Margin::symmetric(4, 3))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let mut on = a.enabled;
+                            if ui.checkbox(&mut on, "").on_hover_text("Wecker an/aus").changed() {
+                                al.set_enabled(a.id, on);
+                            }
+                            if let Some(icon) = ecor.and_then(|e| e.find(&a.item)).map(|e| e.icon.clone()).filter(|s| !s.is_empty()) {
+                                icons.show(ui, &icon, 24.0);
+                            }
+                            let col = if a.enabled { TEXT } else { TEXT_DIM };
+                            ui.label(RichText::new(alert_text(a)).color(col));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.small_button("×").on_hover_text("Wecker löschen").clicked() {
+                                    al.remove(a.id);
+                                }
+                                let (status, scol) = if !a.enabled {
+                                    ("aus".to_string(), TEXT_DIM)
+                                } else if a.fired {
+                                    (format!("erreicht {}", ago(now, a.fired_at)), GOOD)
+                                } else {
+                                    ("wartet".to_string(), TEXT_DIM)
+                                };
+                                ui.add_sized([110.0, 18.0], egui::Label::new(RichText::new(status).color(scol).small()));
+                                if let Some(p) = price {
+                                    ui.label(RichText::new(format!("aktuell {} {}", fmt_rate(p), unit_short(&a.currency))).color(if met { GOOD } else { TEXT_DIM }));
+                                }
+                            });
+                        });
+                    });
+            }
+            ui.add_space(4.0);
+            let checked = if rates.checked_at > 0 { format!("Kurse zuletzt geprüft {}", ago(now, rates.checked_at)) } else { "Kurse noch nicht geprüft".into() };
+            ui.label(theme::dim(checked).small());
+            if let Some(e) = &rates.error {
+                ui.label(RichText::new(format!("Fehler beim Laden: {e}")).color(BAD).small());
+            }
+        });
+        ui.add_space(10.0);
+        ui.label(
+            theme::dim(
+                "Hinweis: poe.ninja zeigt den Durchschnittskurs der letzten Stunde. Im Currency Exchange kannst du zusätzlich direkt eine Order zu deinem Wunschkurs einstellen – die wird ausgeführt, sobald jemand zu diesem Kurs tauscht.",
+            )
+            .small(),
+        );
+    }
+
+    /// Notification overlay (top centre of the game) for reached alerts.
+    fn body_alert_toast(&mut self, ui: &mut egui::Ui) {
+        let al = self.sh.alerts.clone();
+        let toast = al.toast();
+        let eco = self.eco();
+        let ecor = eco.as_deref();
+        if toast.is_empty() {
+            ui.label(theme::dim("Keine neuen Benachrichtigungen."));
+            return;
+        }
+        for f in &toast {
+            let a = &f.alert;
+            ui.horizontal(|ui| {
+                if let Some(icon) = ecor.and_then(|e| e.find(&a.item)).map(|e| e.icon.clone()).filter(|s| !s.is_empty()) {
+                    self.icons.show(ui, &icon, 34.0);
+                }
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.label(RichText::new(format!("1 {} =", a.item)).color(TEXT).size(15.0));
+                        ui.label(RichText::new(fmt_rate(f.price)).color(GOLD_BRIGHT).size(18.0).strong());
+                        currency_icon_or_text(ui, &self.icons, ecor, &a.currency, 22.0);
+                    });
+                    let wish = if a.side == Side::Buy { "höchstens" } else { "mindestens" };
+                    let action = if a.side == Side::Buy { "jetzt kaufen" } else { "jetzt verkaufen" };
+                    ui.label(theme::dim(format!("Dein Wunsch: {wish} {} {} – {action}", fmt_rate(a.target), unit_short(&a.currency))).small());
+                });
+            });
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui.button("OK").clicked() {
+                al.dismiss(&self.sh);
+                win::focus_game();
+            }
+            if toast.len() == 1 && ui.button("Wecker aus").on_hover_text("Schaltet diesen Wecker ab").clicked() {
+                al.set_enabled(toast[0].alert.id, false);
+                al.dismiss(&self.sh);
+                win::focus_game();
+            }
+            if ui.button("Wecker ansehen").clicked() {
+                al.dismiss(&self.sh);
+                self.page = Page::Alerts;
+                self.sh.show(View::Dashboard, None);
+            }
+        });
+    }
+
+    /// Reached alerts while the dashboard is open (the overlay would cover the dashboard).
+    fn alert_banner(&mut self, ui: &mut egui::Ui) {
+        let toast = self.sh.alerts.toast();
+        if toast.is_empty() {
+            return;
+        }
+        egui::Frame::new()
+            .fill(BG_RAISED)
+            .stroke(Stroke::new(1.0_f32, GOLD))
+            .corner_radius(6)
+            .inner_margin(egui::Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Preiswecker").color(GOLD_BRIGHT).strong());
+                    let texts: Vec<String> =
+                        toast.iter().map(|f| format!("1 {} = {} {}", f.alert.item, fmt_rate(f.price), unit_short(&f.alert.currency))).collect();
+                    ui.label(RichText::new(texts.join("  ·  ")).color(TEXT));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("OK").clicked() {
+                            self.sh.alerts.dismiss(&self.sh);
+                        }
+                        if self.page != Page::Alerts && ui.button("Ansehen").clicked() {
+                            self.page = Page::Alerts;
+                        }
+                    });
+                });
+            });
+        ui.add_space(10.0);
     }
 
     fn hk(&self, f: impl Fn(&crate::settings::Hotkeys) -> &String) -> String {
@@ -830,6 +1096,7 @@ impl App {
                 View::Runes => self.body_runes(ui),
                 View::Reveal => self.body_reveal(ui),
                 View::Instill => self.body_instill(ui),
+                View::Alert => self.body_alert_toast(ui),
                 View::Dashboard => {}
             });
         });
@@ -2732,4 +2999,73 @@ fn fmt_amount(v: f64) -> String {
     } else {
         format!("{v:.2}").trim_end_matches('0').to_string()
     }
+}
+
+/// Combo box over all Currency-Exchange items, with a search field; most traded first.
+fn alert_item_picker(ui: &mut egui::Ui, item: &mut String, search: &mut String, icons: &Icons, eco: Option<&EconomyData>) {
+    egui::ComboBox::from_id_salt("alert_item").selected_text(item.as_str()).width(230.0).height(360.0).show_ui(ui, |ui| {
+        let r = ui.add(egui::TextEdit::singleline(search).hint_text("🔍 Suchen…").desired_width(210.0));
+        if search.is_empty() && !r.has_focus() {
+            r.request_focus();
+        }
+        let Some(eco) = eco else {
+            ui.label(theme::dim("Lade Marktpreise…"));
+            return;
+        };
+        let needle = search.to_lowercase();
+        let mut rows: Vec<&crate::economy::PriceEntry> = eco
+            .items
+            .iter()
+            .filter(|e| crate::economy::EXCHANGE_TYPES.contains(&e.category.as_str()))
+            .filter(|e| needle.is_empty() || e.name.to_lowercase().contains(&needle))
+            .collect();
+        rows.sort_by(|a, b| b.volume.partial_cmp(&a.volume).unwrap_or(std::cmp::Ordering::Equal));
+        rows.dedup_by(|a, b| a.name == b.name);
+        for e in rows.iter().take(60) {
+            ui.horizontal(|ui| {
+                icons.show(ui, &e.icon, 20.0);
+                if ui.selectable_label(*item == e.name, &e.name).clicked() {
+                    *item = e.name.clone();
+                    search.clear();
+                    ui.close();
+                }
+            });
+        }
+        if rows.is_empty() {
+            ui.label(theme::dim("Nichts gefunden."));
+        }
+    });
+}
+
+/// "Kaufen: 1 Chaos Orb für höchstens 2 Exalted"
+fn alert_text(a: &PriceAlert) -> String {
+    let (verb, cmp) = match a.side {
+        Side::Buy => ("Kaufen", "höchstens"),
+        Side::Sell => ("Verkaufen", "mindestens"),
+    };
+    format!("{verb}: 1 {} für {cmp} {} {}", a.item, fmt_rate(a.target), unit_short(&a.currency))
+}
+
+/// "vor 3 min", "vor 2 h", "vor 4 Tagen"
+fn ago(now: u64, then: u64) -> String {
+    let s = now.saturating_sub(then);
+    if s < 60 {
+        "gerade eben".into()
+    } else if s < 3600 {
+        format!("vor {} min", s / 60)
+    } else if s < 86400 {
+        format!("vor {} h", s / 3600)
+    } else {
+        let d = s / 86400;
+        format!("vor {d} {}", if d == 1 { "Tag" } else { "Tagen" })
+    }
+}
+
+/// 5.3587 -> 5.36, 0.012345 -> 0.0123 (keeps `digits` significant digits)
+fn round_sig(v: f64, digits: i32) -> f64 {
+    if v <= 0.0 {
+        return v;
+    }
+    let p = 10f64.powi(digits - 1 - v.log10().floor() as i32);
+    (v * p).round() / p
 }

@@ -319,36 +319,44 @@ pub fn fetch_leagues() -> Result<Vec<String>, String> {
     Ok(list.into_iter().map(|l| l.name).collect())
 }
 
+/// One currency-exchange category from poe.ninja: (exalted, chaos per divine) and its entries.
+/// Also used on its own by the price alerts (one small request instead of the full reload).
+pub fn fetch_exchange(league: &str, ty: &str) -> Result<(Option<(f64, f64)>, Vec<PriceEntry>), String> {
+    let url = format!("{NINJA}/exchange/current/overview?league={}&type={ty}", http::url_encode(league));
+    let ov = http::get_json::<ExchangeOverview>(&url)?;
+    let rates = ov.core.and_then(|c| c.rates).filter(|r| r.exalted > 0.0).map(|r| (r.exalted, r.chaos));
+    let items: HashMap<&str, &ExchangeItem> = ov.items.iter().map(|i| (i.id.as_str(), i)).collect();
+    let mut out = Vec::new();
+    for line in &ov.lines {
+        let (Some(item), Some(v)) = (items.get(line.id.as_str()), line.primary_value) else { continue };
+        out.push(PriceEntry {
+            name: item.name.clone(),
+            div: v,
+            icon: item.image.clone(),
+            category: ty.to_string(),
+            change: line.sparkline.as_ref().and_then(|s| s.total_change),
+            base_type: String::new(),
+            listings: 0,
+            spark: line.sparkline.as_ref().map(|s| s.points()).unwrap_or_default(),
+            volume: line.volume.unwrap_or(0.0),
+        });
+    }
+    Ok((rates, out))
+}
+
 fn fetch_all(league: &str) -> Result<EconomyData, String> {
     let lg = http::url_encode(league);
     let mut data = EconomyData { league: league.to_string(), fetched_at: http::now_secs(), ..Default::default() };
     let mut errors = 0;
 
     for ty in EXCHANGE_TYPES {
-        let url = format!("{NINJA}/exchange/current/overview?league={lg}&type={ty}");
-        match http::get_json::<ExchangeOverview>(&url) {
-            Ok(ov) => {
-                if let Some(r) = ov.core.and_then(|c| c.rates) {
-                    if r.exalted > 0.0 {
-                        data.ex_per_div = r.exalted;
-                        data.chaos_per_div = r.chaos;
-                    }
+        match fetch_exchange(league, ty) {
+            Ok((rates, entries)) => {
+                if let Some((ex, chaos)) = rates {
+                    data.ex_per_div = ex;
+                    data.chaos_per_div = chaos;
                 }
-                let items: HashMap<&str, &ExchangeItem> = ov.items.iter().map(|i| (i.id.as_str(), i)).collect();
-                for line in &ov.lines {
-                    let (Some(item), Some(v)) = (items.get(line.id.as_str()), line.primary_value) else { continue };
-                    data.items.push(PriceEntry {
-                        name: item.name.clone(),
-                        div: v,
-                        icon: item.image.clone(),
-                        category: ty.to_string(),
-                        change: line.sparkline.as_ref().and_then(|s| s.total_change),
-                        base_type: String::new(),
-                        listings: 0,
-                        spark: line.sparkline.as_ref().map(|s| s.points()).unwrap_or_default(),
-                        volume: line.volume.unwrap_or(0.0),
-                    });
-                }
+                data.items.extend(entries);
             }
             Err(e) => {
                 log::warn!("ninja {ty}: {e}");

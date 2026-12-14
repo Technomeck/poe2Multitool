@@ -22,6 +22,8 @@ pub enum View {
     Reveal,
     Runes,
     Instill,
+    /// price alert notification (small, top centre of the game, no Esc handling)
+    Alert,
 }
 
 impl View {
@@ -34,6 +36,7 @@ impl View {
             View::Reveal => (460.0, 380.0),
             View::Runes => (440.0, 620.0),
             View::Instill => (520.0, 620.0),
+            View::Alert => (400.0, 150.0),
         }
     }
 
@@ -45,6 +48,7 @@ impl View {
             View::Reveal => "Reveal Mods",
             View::Runes => "Rune Rewards",
             View::Instill => "Instilling",
+            View::Alert => "Preiswecker",
         }
     }
 }
@@ -79,6 +83,7 @@ pub struct Shared {
     pub hwnd: Hwnd,
     pub settings: RwLock<Settings>,
     pub economy: Arc<Economy>,
+    pub alerts: Arc<crate::alerts::Alerts>,
     /// (current view, window visible)
     pub view: Mutex<(View, bool)>,
     tx: Sender<Msg>,
@@ -99,11 +104,12 @@ fn load_rects() -> std::collections::HashMap<String, Rect> {
 }
 
 impl Shared {
-    pub fn new(hwnd: Hwnd, settings: Settings, economy: Arc<Economy>, tx: Sender<Msg>, ctx: egui::Context) -> Self {
+    pub fn new(hwnd: Hwnd, settings: Settings, economy: Arc<Economy>, alerts: Arc<crate::alerts::Alerts>, tx: Sender<Msg>, ctx: egui::Context) -> Self {
         Self {
             hwnd,
             settings: RwLock::new(settings),
             economy,
+            alerts,
             view: Mutex::new((View::Dashboard, true)),
             tx,
             ctx,
@@ -179,6 +185,8 @@ impl Shared {
                     (x, ay - h / 3)
                 }
             },
+            // notification: top centre, below the game's own top bar
+            View::Alert => (area.x + (area.w - w) / 2, area.y + (area.h as f32 * 0.07) as i32),
             // left side of the game, vertically centred: keeps the game's own panels visible
             _ => (area.x + (area.w as f32 * 0.02) as i32, area.y + (area.h - h) / 2),
         };
@@ -208,7 +216,8 @@ impl Shared {
         *cur = (view, true);
         self.send(Msg::SetView(view));
         win::show_at(self.hwnd, Rect { x, y, w, h }, view != View::Dashboard);
-        hotkeys::set_overlay_open(view != View::Dashboard);
+        // the alert notification is passive: Esc stays with the game
+        hotkeys::set_overlay_open(!matches!(view, View::Dashboard | View::Alert));
         drop(cur);
     }
 

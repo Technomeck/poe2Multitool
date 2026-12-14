@@ -10,6 +10,7 @@ Nicht mit Grinding Gear Games verbunden.
 | Reveal Mods | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
 | Rune Rewards | `F6` | Marktwerte aller Runen |
 | Instilling | `Ctrl+Shift+CapsLock` | Welche Liquid Emotions ergeben welches Notable, inkl. Kosten |
+| Preiswecker | – | Benachrichtigung im Spiel, sobald dein Wunschkurs im Currency Exchange erreicht ist (z. B. 1 Chaos für höchstens 2 ex) |
 | Dashboard | `Ctrl+Shift+F12` | Hauptfenster ein/aus |
 
 `Esc` schließt ein offenes Overlay. Hotkeys greifen nur, wenn PoE2 im Vordergrund ist.

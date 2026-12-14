@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod alerts;
 mod app;
 mod capture;
 mod controller;
