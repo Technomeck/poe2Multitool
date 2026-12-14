@@ -64,6 +64,8 @@ pub enum Msg {
     PriceFilters { id: u64, filters: Vec<StatFilter> },
     UpgradeItem { id: u64, item: Box<Item> },
     UpgradeMods { id: u64, filters: Vec<StatFilter> },
+    /// level/attributes read from the character panel; None = panel not found (only when asked for)
+    CharacterRead(Option<crate::settings::Character>),
     UpgradeDone { req: u64, result: Result<trade::TradeResult, String> },
     Reveal(Result<Vec<RevealHit>, String>),
     RitualProgress(usize, usize),
@@ -265,6 +267,11 @@ fn handle(sh: &Arc<Shared>, action: Action) {
         }
         Action::PriceCheck => price_check(sh),
         Action::Upgrade => upgrade_check(sh),
+        Action::CharacterPanel => {
+            if sh.settings.read().unwrap().read_character {
+                read_character(sh, false);
+            }
+        }
         Action::Instilling => toggle(sh, View::Instill),
         Action::RitualLoot => ritual_scan(sh),
         Action::RuneRewards => rune_scan(sh),
@@ -338,6 +345,41 @@ pub fn start_price_check(sh: &Arc<Shared>, it: Item, anchor: Option<(i32, i32)>)
             sh.send(Msg::PriceFilters { id, filters });
         });
     }
+}
+
+/// Reads level and attributes from the open character panel in the background.
+/// `asked`: the user clicked the button, so a failure is reported too.
+pub fn read_character(sh: &Arc<Shared>, asked: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return; // key repeat, or C typed in the chat
+    }
+    let sh = sh.clone();
+    std::thread::spawn(move || {
+        let mut found = None;
+        // after C the panel first slides in
+        for wait in if asked { [0, 400] } else { [400, 600] } {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            let Some(game) = win::game_window().and_then(win::client_rect).filter(|r| r.w > 0 && r.h > 0) else { break };
+            // the panel fills the left side, nothing else is needed
+            let left = Rect { w: game.w.min(game.h * 2 / 3), ..game };
+            match capture::capture(left).and_then(|img| crate::character::scan(&img)) {
+                Ok(c) => found = c,
+                Err(e) => log::warn!("character scan: {e}"),
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        BUSY.store(false, Ordering::Release);
+        if let Some(c) = &found {
+            log::info!("character panel: {c:?}");
+        }
+        if found.is_some() || asked {
+            sh.send(Msg::CharacterRead(found));
+        }
+    });
 }
 
 /// F5: scan the Favours window (F5 again = rescan, Esc closes).

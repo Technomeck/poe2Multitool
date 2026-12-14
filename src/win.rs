@@ -109,6 +109,11 @@ pub fn foreground_is_game_or_own() -> bool {
     res
 }
 
+/// Like `foreground_is_game_or_own`, but not for our own window.
+pub fn foreground_is_game() -> bool {
+    unsafe { GetForegroundWindow() }.0 as isize != own_hwnd().0 && foreground_is_game_or_own()
+}
+
 /// Client area of a window in screen coordinates (physical pixels).
 pub fn client_rect(h: Hwnd) -> Option<Rect> {
     unsafe {

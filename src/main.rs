@@ -2,6 +2,7 @@
 
 mod app;
 mod capture;
+mod character;
 mod controller;
 mod economy;
 mod gamedata;
@@ -25,7 +26,7 @@ mod win;
 use eframe::egui;
 
 fn main() -> eframe::Result<()> {
-    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes> <screenshot> <report.txt>
+    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes|character> <screenshot> <report.txt>
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 5 && args[1] == "--test-scan" {
         let report = test_scan(&args[2], &args[3]).unwrap_or_else(|e| format!("FEHLER: {e}"));
@@ -68,6 +69,9 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
         p.swap(0, 2);
     }
     let img = capture::Image { w: rgba.width(), h: rgba.height(), bgra };
+    if kind == "character" {
+        return Ok(format!("{:?}\n{}", character::scan(&img)?, character::report(&img)?));
+    }
     let league = settings::Settings::load().league;
     let eco = economy::Economy::load_cached_any(&league).ok_or("keine gecachten Preise – App einmal normal starten")?;
     let mut out = String::new();
@@ -103,7 +107,7 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
                 }
             }
         }
-        _ => return Err("Art muss ritual oder runes sein".into()),
+        _ => return Err("Art muss ritual, runes oder character sein".into()),
     }
     Ok(out)
 }

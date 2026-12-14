@@ -22,6 +22,8 @@ pub struct Goal {
     pub value: f64,
     /// true: `percent` better than now, false: at least as good as now
     pub better: bool,
+    /// minimum typed by the user instead of the automatic one (may be worse than now)
+    pub custom: Option<f64>,
     pub enabled: bool,
 }
 
@@ -29,7 +31,10 @@ pub struct Goal {
 pub struct Plan {
     pub item: Item,
     pub goals: Vec<Goal>,
+    /// `min` is only set when the user typed an own minimum
     pub mods: Vec<StatFilter>,
+    /// only this base type (uniques: only this unique) instead of the whole category
+    pub exact: bool,
     /// how many of the enabled mods a listing must have
     pub need: usize,
     pub percent: f32,
@@ -68,7 +73,7 @@ fn target(value: f64, percent: f32, better: bool) -> f64 {
 
 impl Goal {
     pub fn min(&self, percent: f32) -> f64 {
-        target(self.value, percent, self.better)
+        self.custom.unwrap_or_else(|| target(self.value, percent, self.better))
     }
 }
 
@@ -82,7 +87,7 @@ fn build_goals(it: &Item) -> Vec<Goal> {
     let mut out = Vec::new();
     let mut push = |key, label, value: f64, better, enabled| {
         if value > 0.0 {
-            out.push(Goal { key, label, value, better, enabled });
+            out.push(Goal { key, label, value, better, custom: None, enabled });
         }
     };
     if p.is_weapon() {
@@ -156,6 +161,7 @@ impl Plan {
             worn: true,
             corrupted: it.corrupted,
             uniques: it.rarity == item::Rarity::Unique,
+            exact: it.rarity == item::Rarity::Unique,
             item: it,
         }
     }
@@ -174,6 +180,7 @@ impl Plan {
         let on = self.by_mods();
         for m in &mut self.mods {
             m.enabled = on && m.value.is_some();
+            m.min = None;
         }
         // the same three or more mods, all better, hardly exist: half of them is a useful start
         let n = self.mods_on();
@@ -191,7 +198,30 @@ impl Plan {
     }
 
     pub fn mod_min(&self, m: &StatFilter) -> Option<f64> {
-        m.value.map(|v| target(v, self.percent, self.by_mods()))
+        m.value.map(|v| m.min.unwrap_or_else(|| target(v, self.percent, self.by_mods())))
+    }
+
+    /// The slider was moved: it replaces the own minimums it is in charge of.
+    pub fn percent_changed(&mut self) {
+        for g in self.goals.iter_mut().filter(|g| g.better) {
+            g.custom = None;
+        }
+        if self.by_mods() {
+            self.mods.iter_mut().for_each(|m| m.min = None);
+        }
+    }
+
+    fn is_unique(&self) -> bool {
+        self.item.rarity == item::Rarity::Unique
+    }
+
+    /// What `exact` searches for: the unique itself or the base type.
+    pub fn exact_name(&self) -> String {
+        if self.is_unique() {
+            self.item.name.clone()
+        } else {
+            trade::resolve_base(&self.item)
+        }
     }
 
     /// Highest (level, [str, dex, int]) an item may require; None = no limit.
@@ -208,10 +238,10 @@ impl Plan {
 
     pub fn query(&self, ch: &Character, status: &str) -> Value {
         let mut types = serde_json::Map::new();
-        if let Some((cat, _)) = trade::category_for(&self.item.class) {
+        if let (false, Some((cat, _))) = (self.exact, trade::category_for(&self.item.class)) {
             types.insert("category".into(), json!({ "option": cat }));
         }
-        if !self.uniques {
+        if !self.uniques && !(self.exact && self.is_unique()) {
             types.insert("rarity".into(), json!({ "option": "nonunique" }));
         }
         let mut q = json!({
@@ -219,6 +249,14 @@ impl Plan {
             "stats": [{ "type": "and", "filters": [] }],
             "filters": { "type_filters": { "filters": types } }
         });
+        if self.exact {
+            if self.is_unique() {
+                q["name"] = json!(self.item.name);
+                q["type"] = json!(self.item.base);
+            } else {
+                q["type"] = json!(self.exact_name());
+            }
+        }
         let eq: serde_json::Map<String, Value> =
             self.goals.iter().filter(|g| g.enabled).map(|g| (g.key.to_string(), json!({ "min": g.min(self.percent) }))).collect();
         if !eq.is_empty() {
@@ -322,6 +360,42 @@ mod tests {
         assert_eq!(q["stats"][0]["value"]["min"], 1);
         // kept, not "50 % better"
         assert_eq!(q["stats"][0]["filters"][0]["value"]["min"], 2.0);
+    }
+
+    #[test]
+    fn own_minimums() {
+        let mut p = plan(BOW, 10.0);
+        // "+1 is enough" although the bow has +2
+        p.mods[0].enabled = true;
+        p.mods[0].min = Some(1.0);
+        p.goals[0].custom = Some(200.0);
+        p.mods_changed();
+        let q = p.query(&hero(), "any");
+        assert_eq!(q["stats"][0]["filters"][0]["value"]["min"], 1.0);
+        assert_eq!(q["filters"]["equipment_filters"]["filters"]["dps"]["min"], 200.0);
+        // the slider takes over DPS again, the kept mod stays as typed
+        p.percent = 20.0;
+        p.percent_changed();
+        assert_eq!(p.goals[0].min(20.0), 318.5);
+        assert_eq!(p.mod_min(&p.mods[0]), Some(1.0));
+    }
+
+    #[test]
+    fn exact_base_or_category() {
+        let mut p = plan(BOW, 10.0);
+        assert!(!p.exact && p.query(&hero(), "any").get("type").is_none());
+        p.exact = true;
+        let q = p.query(&hero(), "any");
+        assert_eq!(q["type"], "Greatbow");
+        assert!(q.get("name").is_none() && q["filters"]["type_filters"]["filters"].get("category").is_none());
+
+        // uniques: the same unique by default
+        let mut p = plan(&BOW.replace("Rarity: Rare\nRage Fletch\nGreatbow", "Rarity: Unique\nLioneye's Glare\nHeavy Bow"), 10.0);
+        let q = p.query(&hero(), "any");
+        assert_eq!((&q["name"], &q["type"]), (&json!("Lioneye's Glare"), &json!("Heavy Bow")));
+        assert!(q["filters"]["type_filters"]["filters"].get("rarity").is_none());
+        p.exact = false;
+        assert_eq!(p.query(&hero(), "any")["filters"]["type_filters"]["filters"]["category"]["option"], "weapon.bow");
     }
 
     #[test]

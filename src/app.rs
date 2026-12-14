@@ -124,6 +124,8 @@ pub struct App {
     upgrade: Option<UpgradeState>,
     /// "at least x % better", kept for the next item
     upgrade_percent: f32,
+    /// feedback of the last character panel scan: (text, ok)
+    character_note: Option<(String, bool)>,
     /// our overlay has the keyboard because the user types a number
     overlay_typing: bool,
     next_trade_req: u64,
@@ -239,6 +241,7 @@ impl App {
             upgrade: None,
             upgrade_percent: upgrade::DEFAULT_PERCENT,
             overlay_typing: false,
+            character_note: None,
             reveal: None,
             ritual: None,
             ritual_progress: None,
@@ -318,6 +321,7 @@ impl App {
                     }
                 }
                 Msg::UpgradeItem { id, item } => {
+                    self.character_note = None;
                     let supported = upgrade::supported(&item);
                     self.upgrade = Some(UpgradeState {
                         id,
@@ -338,6 +342,20 @@ impl App {
                         if known {
                             self.start_upgrade_search();
                         }
+                    }
+                }
+                Msg::CharacterRead(None) => {
+                    self.character_note = Some(("Charakterfenster nicht gefunden. Öffne es im Spiel (Taste C) und lass die linke Seite frei.".into(), false));
+                }
+                Msg::CharacterRead(Some(c)) => {
+                    let changed = self.draft.character != c;
+                    self.draft.character = c;
+                    self.character_note = Some(("Werte aus dem Charakterfenster übernommen.".into(), true));
+                    self.apply_settings(ctx);
+                    let (view, visible) = *self.sh.view.lock().unwrap();
+                    let wanted = self.upgrade.as_ref().is_some_and(|u| u.ready && upgrade::supported(&u.plan.item) && (changed || matches!(u.trade, TradeState::Idle)));
+                    if wanted && visible && view == View::Upgrade {
+                        self.start_upgrade_search();
                     }
                 }
                 Msg::UpgradeDone { req, result } => {
@@ -1136,7 +1154,8 @@ impl App {
             ui.label(RichText::new("Mein Charakter").color(GOLD));
             ui.label(theme::dim("Für „Upgrade Item“: zeigt nur Items, die du tragen kannst. 0 = nicht beachten.").small());
             ui.add_space(4.0);
-            character_fields(ui, &mut self.draft.character);
+            character_fields(ui, &mut self.draft.character, &mut FieldFocus::Same);
+            ui.checkbox(&mut self.draft.read_character, "Werte automatisch übernehmen, wenn ich im Spiel das Charakterfenster öffne (Taste C)");
         });
         ui.add_space(10.0);
 
@@ -1738,6 +1757,7 @@ impl App {
         let ex_per_div = ecor.map_or(100.0, |e| e.ex_per_div);
         let p = &mut u.plan;
         let mut search = false;
+        let mut focus = FieldFocus::Same;
 
         // ---- own item
         ui.vertical_centered(|ui| {
@@ -1758,21 +1778,26 @@ impl App {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Mein Charakter").color(GOLD));
-            match character_fields(ui, &mut self.draft.character) {
-                FieldFocus::Gained if self.view != View::Dashboard => {
-                    self.overlay_typing = true;
-                    win::focus_own();
+            ui.horizontal(|ui| {
+                character_fields(ui, &mut self.draft.character, &mut focus);
+                if ui.small_button("Einlesen").on_hover_text("Liest die Werte aus dem geöffneten Charakterfenster").clicked() {
+                    controller::read_character(&self.sh, true);
                 }
-                FieldFocus::Lost if self.overlay_typing => {
-                    self.overlay_typing = false;
-                    win::focus_game();
+            });
+            let auto = self.draft.read_character;
+            match &self.character_note {
+                Some((text, ok)) => {
+                    ui.label(RichText::new(text).color(if *ok { GOOD } else { BAD }).small());
                 }
-                _ => {}
-            }
-            if self.draft.character.level == 0 {
-                ui.label(RichText::new("Trag einmal dein Level und deine Attribute ein, dann auf „Suchen“. Die Werte bleiben gespeichert.").color(GOLD_BRIGHT).small());
-            } else {
-                ui.label(theme::dim("Zahl ziehen oder anklicken und tippen. 0 = nicht beachten.").small());
+                None if self.draft.character.level == 0 && auto => {
+                    ui.label(RichText::new("Drück im Spiel C (Charakterfenster): Level und Attribute werden automatisch eingetragen.").color(GOLD_BRIGHT).small());
+                }
+                None if self.draft.character.level == 0 => {
+                    ui.label(RichText::new("Öffne das Charakterfenster und klick auf „Einlesen“, oder trag die Werte ein.").color(GOLD_BRIGHT).small());
+                }
+                None => {
+                    ui.label(theme::dim(if auto { "Aktualisiert sich, wenn du im Spiel C drückst. 0 = nicht beachten." } else { "0 = nicht beachten." }).small());
+                }
             }
             if p.gives.iter().any(|g| *g > 0) {
                 let list: Vec<String> =
@@ -1782,6 +1807,19 @@ impl App {
             }
         });
         ui.add_space(4.0);
+
+        // ---- same base or the whole category
+        if let Some((_, cat)) = trade::category_for(&p.item.class) {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(theme::dim("Suche"));
+                let before = p.exact;
+                ui.selectable_value(&mut p.exact, false, format!("Jede Basis ({cat})")).on_hover_text(format!("Alle Items der Kategorie {cat}, egal welche Basis"));
+                let name = p.exact_name();
+                ui.selectable_value(&mut p.exact, true, format!("Nur {name}")).on_hover_text(format!("Nur {name}, mit besseren Werten"));
+                search |= u.ready && before != p.exact;
+            });
+            ui.add_space(4.0);
+        }
 
         // ---- how much better
         theme::card().show(ui, |ui| {
@@ -1797,6 +1835,9 @@ impl App {
             ui.visuals_mut().selection.bg_fill = GOLD;
             ui.visuals_mut().slider_trailing_fill = true;
             let r = ui.add(egui::Slider::new(&mut p.percent, 0.0..=upgrade::MAX_PERCENT).step_by(1.0).show_value(false));
+            if r.changed() {
+                p.percent_changed();
+            }
             // search once when the slider is released, not on every step (trade site rate limit)
             search |= u.ready && (r.drag_stopped() || (r.changed() && !r.dragged()));
         });
@@ -1813,11 +1854,25 @@ impl App {
                 for g in &mut p.goals {
                     ui.checkbox(&mut g.enabled, g.label);
                     ui.label(RichText::new(fmt_goal(g.key, g.value)).color(TEXT));
-                    let col = if g.enabled { GOLD_BRIGHT } else { TEXT_DIM };
-                    ui.label(RichText::new(format!("ab {}", fmt_goal(g.key, g.min(percent)))).color(col).strong());
-                    let text = if g.better { format!("+{percent:.0} %") } else { "wie jetzt".to_string() };
-                    if ui.small_button(text).on_hover_text("Umschalten: um den Regler-Wert besser / mindestens so gut wie jetzt").clicked() {
-                        g.better = !g.better;
+                    let decimals = match g.key {
+                        "aps" | "crit" => 2,
+                        "dps" | "pdps" | "edps" => 1,
+                        _ => 0,
+                    };
+                    if let Some(v) = min_field(ui, g.min(percent), decimals, &mut focus) {
+                        g.custom = Some(v);
+                        g.enabled = true;
+                    }
+                    if let Some(v) = g.custom {
+                        let text = format!("eigener Wert ({:+.0} %)", (v / g.value - 1.0) * 100.0);
+                        if ui.small_button(text).on_hover_text("Zurück zum automatischen Wert").clicked() {
+                            g.custom = None;
+                        }
+                    } else {
+                        let text = if g.better { format!("+{percent:.0} %") } else { "wie jetzt".to_string() };
+                        if ui.small_button(text).on_hover_text("Umschalten: um den Regler-Wert besser / mindestens so gut wie jetzt").clicked() {
+                            g.better = !g.better;
+                        }
                     }
                     ui.end_row();
                 }
@@ -1844,8 +1899,17 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     let col = if m.enabled { MAGIC } else { TEXT_DIM };
                     changed |= ui.checkbox(&mut m.enabled, RichText::new(&m.display).color(col)).changed();
-                    if let (true, Some(v)) = (m.enabled, min) {
-                        ui.label(RichText::new(format!("ab {}", fmt_amount(v))).color(GOLD_BRIGHT).small());
+                    if let Some(v) = min {
+                        // whole-number rolls get whole-number steps
+                        let decimals = if m.value.is_some_and(|v| v.fract() != 0.0) || v.fract() != 0.0 { 1 } else { 0 };
+                        if let Some(v) = min_field(ui, v, decimals, &mut focus) {
+                            m.min = Some(v);
+                            changed |= !m.enabled;
+                            m.enabled = true;
+                        }
+                        if m.min.is_some() && ui.small_button("×").on_hover_text("Zurück zum automatischen Wert").clicked() {
+                            m.min = None;
+                        }
                     }
                 });
             }
@@ -1870,10 +1934,25 @@ impl App {
             ui.label(theme::dim("Keine durchsuchbaren Mods gefunden.").small());
         }
 
+        // the overlay normally leaves the keyboard to the game: take it only while typing a number
+        match focus {
+            FieldFocus::Gained if self.view != View::Dashboard => {
+                self.overlay_typing = true;
+                win::focus_own();
+            }
+            FieldFocus::Lost if self.overlay_typing => {
+                self.overlay_typing = false;
+                win::focus_game();
+            }
+            _ => {}
+        }
+
         // ---- options + actions
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.checkbox(&mut p.uniques, "Auch Uniques");
+            if !(p.exact && p.item.rarity == item::Rarity::Unique) {
+                ui.checkbox(&mut p.uniques, "Auch Uniques");
+            }
             ui.checkbox(&mut p.corrupted, "Auch Corrupted");
         });
         let query = p.query(&self.draft.character, self.trade_status);
@@ -1926,21 +2005,18 @@ impl App {
                 ui.label(theme::dim(format!("{} Treffer, die günstigsten zuerst (Maus drauf = ganzes Item)", r.total)).small());
                 let p = &u.plan;
                 let shown: Vec<&upgrade::Goal> = p.goals.iter().filter(|g| g.enabled).take(3).collect();
-                egui::Grid::new("upgrade_listings").num_columns(shown.len() + 3).striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
+                egui::Grid::new("upgrade_listings").num_columns(shown.len() + 3).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
                     let head = |ui: &mut egui::Ui, t: &str| ui.label(RichText::new(t).color(TEXT_DIM).size(10.0));
                     head(ui, "PREIS");
+                    head(ui, "BASIS");
                     for g in &shown {
                         head(ui, goal_short(g.key));
                     }
-                    if shown.is_empty() {
-                        head(ui, "ITEM");
-                    }
                     head(ui, "LEVEL");
-                    head(ui, "GELISTET");
                     ui.end_row();
                     for l in &r.listings {
                         let d = &l.details;
-                        let tip = listing_tip(d);
+                        let tip = format!("{}\n\nGelistet vor {}{}", listing_tip(d), l.indexed, if l.online { ", Verkäufer online" } else { "" });
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 3.0;
                             price_label(ui, &self.icons, ecor, &fmt_amount(l.amount), &l.currency, 13.0, GOLD_BRIGHT);
@@ -1950,6 +2026,12 @@ impl App {
                             Some(v) => format!("≈ {}\n\n{tip}", crate::economy::format_price(v, ex_per_div)),
                             None => tip.clone(),
                         });
+                        ui.horizontal(|ui| {
+                            ui.set_width(100.0);
+                            ui.add(egui::Label::new(RichText::new(&d.base).color(TEXT).size(12.0)).truncate());
+                        })
+                        .response
+                        .on_hover_text(&tip);
                         for g in &shown {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -1969,14 +2051,7 @@ impl App {
                             .response
                             .on_hover_text(&tip);
                         }
-                        if shown.is_empty() {
-                            ui.label(RichText::new(if d.name.is_empty() { &d.base } else { &d.name }).color(TEXT)).on_hover_text(&tip);
-                        }
                         ui.label(RichText::new(d.level.map_or("-".into(), |v| v.to_string())).color(TEXT)).on_hover_text(&tip);
-                        ui.horizontal(|ui| {
-                            dot(ui, if l.online { GOOD } else { TEXT_DIM }, l.online);
-                            ui.label(theme::dim(&l.indexed).small());
-                        });
                         ui.end_row();
                     }
                 });
@@ -2807,23 +2882,39 @@ enum FieldFocus {
     Lost,
 }
 
-/// Level / Str / Dex / Int boxes; reports when the user starts or stops typing in one of them.
-fn character_fields(ui: &mut egui::Ui, c: &mut crate::settings::Character) -> FieldFocus {
-    let mut focus = FieldFocus::Same;
+impl FieldFocus {
+    /// Moving from one field to another counts as still typing.
+    fn note(&mut self, r: &egui::Response) {
+        if r.clicked() || r.gained_focus() {
+            *self = Self::Gained;
+        } else if r.lost_focus() && *self == Self::Same {
+            *self = Self::Lost;
+        }
+    }
+}
+
+/// Editable minimum ("ab 291.9"): drag, or click and type. Some = changed by the user.
+fn min_field(ui: &mut egui::Ui, value: f64, decimals: usize, focus: &mut FieldFocus) -> Option<f64> {
+    let mut v = value;
+    let step = 10f64.powi(-(decimals as i32));
+    let r = ui
+        .add_sized([76.0, 24.0], egui::DragValue::new(&mut v).prefix("ab ").range(0.0..=f64::MAX).speed((value * 0.005).max(step * 0.1)).max_decimals(decimals))
+        .on_hover_text("Mindestwert: ziehen oder anklicken und tippen. Darf auch schlechter sein als jetzt.");
+    focus.note(&r);
+    (r.changed() && v != value).then_some(v)
+}
+
+/// Level / Str / Dex / Int boxes.
+fn character_fields(ui: &mut egui::Ui, c: &mut crate::settings::Character, focus: &mut FieldFocus) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
         for (label, v, max) in [("Level", &mut c.level, 100), ("Str", &mut c.strength, 2000), ("Dex", &mut c.dexterity, 2000), ("Int", &mut c.intelligence, 2000)] {
             ui.label(theme::dim(label));
             let r = ui.add_sized([50.0, 24.0], egui::DragValue::new(v).range(0..=max).speed(0.3));
-            if r.clicked() || r.gained_focus() {
-                focus = FieldFocus::Gained;
-            } else if r.lost_focus() && focus == FieldFocus::Same {
-                focus = FieldFocus::Lost;
-            }
-            ui.add_space(5.0);
+            focus.note(&r);
+            ui.add_space(2.0);
         }
     });
-    focus
 }
 
 /// Listing status of both trade searches; true if the user picked another one.

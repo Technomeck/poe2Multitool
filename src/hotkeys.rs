@@ -22,6 +22,8 @@ pub enum Action {
     RuneRewards,
     Instilling,
     Dashboard,
+    /// The game's character panel key (plain C) was pressed (not swallowed).
+    CharacterPanel,
     /// Esc pressed while an overlay is open (not swallowed; the game still gets it).
     CloseOverlay,
 }
@@ -358,6 +360,7 @@ pub fn set_overlay_open(open: bool) {
 }
 
 const VK_ESCAPE_U: u32 = 0x1B;
+const VK_C_U: u32 = 0x43;
 
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
@@ -404,6 +407,8 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                         slot.store(true, Ordering::Relaxed);
                         let _ = st.tx.send(action);
                         return LRESULT(1);
+                    } else if vk == VK_C_U && held_modifiers() == (false, false, false) && crate::win::foreground_is_game() {
+                        let _ = st.tx.send(Action::CharacterPanel);
                     }
                 }
             }
