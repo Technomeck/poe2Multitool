@@ -66,6 +66,10 @@ pub enum Msg {
     UpgradeMods { id: u64, filters: Vec<StatFilter> },
     /// level/attributes read from the character panel; None = panel not found (only when asked for)
     CharacterRead(Option<crate::settings::Character>),
+    /// bargain hunt: search number `step` is running
+    DealsStep { req: u64, step: usize },
+    /// listings of all searches, and a note if the hunt had to stop early
+    DealsDone { req: u64, result: Result<(Vec<trade::Listing>, Option<String>), String> },
     UpgradeDone { req: u64, result: Result<trade::TradeResult, String> },
     Reveal(Result<Vec<RevealHit>, String>),
     RitualProgress(usize, usize),

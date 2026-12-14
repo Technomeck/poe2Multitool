@@ -4,6 +4,7 @@ mod app;
 mod capture;
 mod character;
 mod controller;
+mod deals;
 mod economy;
 mod gamedata;
 mod hotkeys;

@@ -48,6 +48,7 @@ pub struct EquipFilter {
 /// What a listed item can do ("Upgrade Item" compares it with the own item).
 #[derive(Clone, Debug, Default)]
 pub struct ListingDetails {
+    pub id: String,
     pub name: String,
     pub base: String,
     /// (equipment filter key, value as the trade site shows it)
@@ -57,6 +58,8 @@ pub struct ListingDetails {
     pub attrs: [u32; 3],
     pub mods: Vec<String>,
     pub corrupted: bool,
+    /// rune sockets without a rune
+    pub empty_sockets: u32,
 }
 
 impl ListingDetails {
@@ -71,6 +74,8 @@ impl ListingDetails {
             name: it["name"].as_str().unwrap_or_default().into(),
             base: it["baseType"].as_str().unwrap_or_default().into(),
             corrupted: it["corrupted"].as_bool().unwrap_or(false),
+            id: it["id"].as_str().unwrap_or_default().into(),
+            empty_sockets: (list("sockets").count() as u32).saturating_sub(list("socketedItems").count() as u32),
             ..Default::default()
         };
         for key in ["dps", "pdps", "edps", "ar", "ev", "es"] {
@@ -101,9 +106,9 @@ impl ListingDetails {
                 _ => {}
             }
         }
-        for k in ["implicitMods", "fracturedMods", "explicitMods", "desecratedMods", "craftedMods"] {
+        for k in ["runeMods", "enchantMods", "implicitMods", "fracturedMods", "explicitMods", "desecratedMods", "craftedMods"] {
             // objects with a description, or plain strings in older answers
-            out.mods.extend(list(k).filter_map(|m| m["description"].as_str().or(m.as_str())).map(plain_text));
+            out.mods.extend(list(k).filter_map(|m| m["description"].as_str().or(m.as_str())).map(plain_text).filter(|m| !m.starts_with("Bonded:")));
         }
         out
     }
@@ -276,6 +281,11 @@ fn fetch_static() -> Result<StatsCache, String> {
     Ok(StatsCache { map, bases })
 }
 
+/// Trade stat id of an explicit mod, by its lower-case template ("# to level of all projectile skills").
+pub fn explicit_stat(template: &str) -> Option<String> {
+    static_data().ok()?.map.get(&format!("explicit|{template}")).cloned()
+}
+
 /// For magic items the base is hidden inside the name ("Hale Sapphire Ring of Ice").
 pub fn resolve_base(it: &Item) -> String {
     if it.rarity != Rarity::Magic {
@@ -361,7 +371,31 @@ pub fn search(league: &str, query: Value, eco: Option<&EconomyData>) -> Result<T
 
 pub fn search_prio(league: &str, query: Value, eco: Option<&EconomyData>, prio: Priority) -> Result<TradeResult, String> {
     let body = json!({ "query": query, "sort": { "price": "asc" } });
-    search_body(league, body, eco, prio)
+    // the estimate only looks at the cheapest eight; a second page would cost another request
+    search_body(league, body, eco, prio, 10)
+}
+
+/// Highest `key` first ("dps", "pdps", "edps"), with the first `take` listings.
+pub fn search_sorted(league: &str, query: Value, key: &str, take: usize, eco: Option<&EconomyData>) -> Result<TradeResult, String> {
+    search_body(league, json!({ "query": query, "sort": { key: "desc" } }), eco, Priority::High, take)
+}
+
+/// Trade site link that shows just this listing (rare items have no link of their own):
+/// same base and the same DPS/defences.
+pub fn listing_link(league: &str, l: &Listing, status: &str) -> String {
+    let d = &l.details;
+    let eq: serde_json::Map<String, Value> = d
+        .values
+        .iter()
+        .filter(|(k, v)| *v > 0.0 && matches!(*k, "dps" | "pdps" | "ar" | "ev" | "es"))
+        .map(|(k, v)| (k.to_string(), json!({ "min": (v * 100.0 - 1.0).round() / 100.0, "max": (v * 100.0 + 1.0).round() / 100.0 })))
+        .collect();
+    let mut q = json!({ "status": { "option": status }, "stats": [{ "type": "and", "filters": [] }], "filters": { "equipment_filters": { "filters": eq } } });
+    q["type"] = json!(d.base);
+    if !d.name.is_empty() {
+        q["term"] = json!(d.name);
+    }
+    query_link(league, &q)
 }
 
 /// The trade query for an item with the selected filters.
@@ -499,7 +533,7 @@ fn limited(pool: Pool, prio: Priority, req: impl FnOnce() -> Result<ureq::Respon
     }
 }
 
-fn search_body(league: &str, body: Value, eco: Option<&EconomyData>, prio: Priority) -> Result<TradeResult, String> {
+fn search_body(league: &str, body: Value, eco: Option<&EconomyData>, prio: Priority, take: usize) -> Result<TradeResult, String> {
     let url = format!("{API}/search/poe2/{}", http::url_encode(league));
     let resp = limited(Pool::Search, prio, || http::agent().post(&url).set("Accept", "application/json").send_json(body))?;
 
@@ -507,7 +541,7 @@ fn search_body(league: &str, body: Value, eco: Option<&EconomyData>, prio: Prior
     let total = resp["total"].as_u64().unwrap_or(0) as u32;
     let ids: Vec<String> = resp["result"]
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).take(20).collect())
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).take(take).collect())
         .unwrap_or_default();
 
     let mut listings = Vec::new();

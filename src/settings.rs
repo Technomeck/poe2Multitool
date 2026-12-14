@@ -75,6 +75,9 @@ pub struct Settings {
     pub character: Character,
     /// Take level/attributes from the game's character panel when it is opened with C.
     pub read_character: bool,
+    /// Bargain finder: highest price and its currency ("divine" / "exalted" / "chaos").
+    pub deal_budget: f64,
+    pub deal_unit: String,
     /// Ritual Loot: highlight rewards worth at least this many Exalted Orbs.
     pub ritual_threshold_ex: f32,
     /// Copy items with Ctrl+Alt+C (advanced description with mod tiers).
@@ -99,6 +102,8 @@ impl Default for Settings {
             hotkeys: Hotkeys::default(),
             character: Character::default(),
             read_character: true,
+            deal_budget: 1.0,
+            deal_unit: "divine".into(),
             ritual_threshold_ex: 5.0,
             advanced_copy: true,
             hotkeys_only_in_game: true,

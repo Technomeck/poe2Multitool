@@ -3,6 +3,7 @@
 
 use crate::controller::{self, Msg, RevealHit, Shared, View};
 use crate::economy::{Economy, EconomyData};
+use crate::deals::{self, Focus};
 use crate::gamedata::{self, Recipe, EMOTIONS};
 use crate::hotkeys::{self, Action, Hotkey};
 use crate::icons::Icons;
@@ -91,6 +92,13 @@ impl PriceState {
     }
 }
 
+enum DealState {
+    Idle,
+    Loading(usize),
+    Done(Vec<trade::Listing>, Option<String>),
+    Error(String),
+}
+
 /// "Upgrade Item": the search plan for the copied item and its results.
 struct UpgradeState {
     id: u64,
@@ -100,6 +108,10 @@ struct UpgradeState {
     trade: TradeState,
     trade_req: u64,
     searched: Option<serde_json::Value>,
+    deals: DealState,
+    deals_req: u64,
+    /// what the last hunt searched for
+    hunted: Option<serde_json::Value>,
 }
 
 enum UpdateUi {
@@ -124,6 +136,11 @@ pub struct App {
     upgrade: Option<UpgradeState>,
     /// "at least x % better", kept for the next item
     upgrade_percent: f32,
+    /// Upgrade Item shows the bargain finder (else: own filters)
+    upgrade_deals: bool,
+    deal_focus: Focus,
+    /// recent searches: the same one again costs no request
+    trade_cache: Vec<(String, serde_json::Value, Instant, TradeResult)>,
     /// feedback of the last character panel scan: (text, ok)
     character_note: Option<(String, bool)>,
     /// our overlay has the keyboard because the user types a number
@@ -240,6 +257,9 @@ impl App {
             trade_status: trade::STATUS_OPTIONS[0].0,
             upgrade: None,
             upgrade_percent: upgrade::DEFAULT_PERCENT,
+            upgrade_deals: true,
+            deal_focus: Focus::All,
+            trade_cache: Vec::new(),
             overlay_typing: false,
             character_note: None,
             reveal: None,
@@ -330,16 +350,21 @@ impl App {
                         trade: TradeState::Idle,
                         trade_req: 0,
                         searched: None,
+                        deals: DealState::Idle,
+                        deals_req: 0,
+                        hunted: None,
                     });
                     self.ensure_economy();
                 }
                 Msg::UpgradeMods { id, filters } => {
                     // without a character the results may be unusable: let the user enter it first
                     let known = self.draft.character.level > 0;
+                    let hunting = self.upgrade_deals;
                     if let Some(u) = self.upgrade.as_mut().filter(|u| u.id == id) {
                         u.plan.set_mods(filters);
                         u.ready = true;
-                        if known {
+                        // a hunt takes several searches: only on request
+                        if known && !(hunting && deals::supported(&u.plan.item)) {
                             self.start_upgrade_search();
                         }
                     }
@@ -354,12 +379,29 @@ impl App {
                     self.apply_settings(ctx);
                     let (view, visible) = *self.sh.view.lock().unwrap();
                     let wanted = self.upgrade.as_ref().is_some_and(|u| u.ready && upgrade::supported(&u.plan.item) && (changed || matches!(u.trade, TradeState::Idle)));
-                    if wanted && visible && view == View::Upgrade {
+                    let hunting = self.upgrade_deals && self.upgrade.as_ref().is_some_and(|u| deals::supported(&u.plan.item));
+                    if wanted && visible && view == View::Upgrade && !hunting && crate::ratelimit::budget().searches > AUTO_SEARCH_RESERVE {
                         self.start_upgrade_search();
+                    }
+                }
+                Msg::DealsStep { req, step } => {
+                    if let Some(u) = self.upgrade.as_mut().filter(|u| u.deals_req == req) {
+                        u.deals = DealState::Loading(step);
+                    }
+                }
+                Msg::DealsDone { req, result } => {
+                    if let Some(u) = self.upgrade.as_mut().filter(|u| u.deals_req == req) {
+                        u.deals = match result {
+                            Ok((list, note)) => DealState::Done(list, note),
+                            Err(e) => DealState::Error(e),
+                        };
                     }
                 }
                 Msg::UpgradeDone { req, result } => {
                     if let Some(u) = self.upgrade.as_mut().filter(|u| u.trade_req == req) {
+                        if let (Ok(r), Some(q)) = (&result, &u.searched) {
+                            remember(&mut self.trade_cache, &self.sh.settings.read().unwrap().league, q, r);
+                        }
                         u.trade = match result {
                             Ok(r) => TradeState::Done(r),
                             Err(e) => TradeState::Error(e),
@@ -369,6 +411,9 @@ impl App {
                 Msg::TradeDone { req, result } => {
                     if let Some(p) = &mut self.price {
                         if p.trade_req == req {
+                            if let (Ok(r), Some(q)) = (&result, &p.searched) {
+                                remember(&mut self.trade_cache, &self.sh.settings.read().unwrap().league, q, r);
+                            }
                             p.trade = match result {
                                 Ok(r) => TradeState::Done(r),
                                 Err(e) => TradeState::Error(e),
@@ -436,6 +481,10 @@ impl App {
         p.searched = Some(query.clone());
         let item = p.item.clone();
         let league = self.sh.settings.read().unwrap().league.clone();
+        if let Some(r) = recall(&self.trade_cache, &league, &query) {
+            p.trade = TradeState::Done(r);
+            return;
+        }
         let eco = self.sh.economy.get();
         let sh = self.sh.clone();
         std::thread::spawn(move || {
@@ -459,6 +508,10 @@ impl App {
         u.searched = Some(query.clone());
         let name = u.plan.item.name.clone();
         let league = self.sh.settings.read().unwrap().league.clone();
+        if let Some(r) = recall(&self.trade_cache, &league, &query) {
+            u.trade = TradeState::Done(r);
+            return;
+        }
         let eco = self.sh.economy.get();
         let sh = self.sh.clone();
         std::thread::spawn(move || {
@@ -469,6 +522,54 @@ impl App {
                 Err(e) => log::warn!("upgrade search '{name}' failed: {e}"),
             }
             sh.send(Msg::UpgradeDone { req, result });
+        });
+    }
+
+    /// Highest price of the bargain hunt in Exalted Orbs; None while the exchange rates are unknown.
+    fn deal_budget_ex(&self) -> Option<f64> {
+        let s = &self.draft;
+        if s.deal_unit == "exalted" {
+            return Some(s.deal_budget);
+        }
+        let e = self.eco()?;
+        let rate = unit_rate(&e, &s.deal_unit);
+        (rate > 0.0).then(|| s.deal_budget / rate * e.ex_per_div)
+    }
+
+    /// Runs all searches of a bargain hunt one after the other in the background.
+    fn start_hunt(&mut self) {
+        let Some(budget) = self.deal_budget_ex() else { return };
+        let Some(u) = &mut self.upgrade else { return };
+        self.next_trade_req += 1;
+        let req = self.next_trade_req;
+        u.deals_req = req;
+        u.deals = DealState::Loading(1);
+        u.hunted = Some(hunt_key(&u.plan, &self.draft.character, self.trade_status, self.deal_focus, budget));
+        let list = deals::searches(&u.plan, &self.draft.character, self.trade_status, self.deal_focus, budget);
+        let name = u.plan.item.name.clone();
+        let league = self.sh.settings.read().unwrap().league.clone();
+        let eco = self.sh.economy.get();
+        let sh = self.sh.clone();
+        std::thread::spawn(move || {
+            let mut found = Vec::new();
+            let mut failed = None;
+            for (i, (query, key)) in list.into_iter().enumerate() {
+                sh.send(Msg::DealsStep { req, step: i + 1 });
+                match trade::search_sorted(&league, query, key, deals::TAKE, eco.as_deref()) {
+                    Ok(r) => found.extend(r.listings),
+                    Err(e) => {
+                        log::warn!("bargain hunt '{name}', search {}: {e}", i + 1);
+                        failed = Some(e);
+                        break;
+                    }
+                }
+            }
+            log::info!("bargain hunt '{name}': {} listings", found.len());
+            let result = match failed {
+                Some(e) if found.is_empty() => Err(e),
+                note => Ok((found, note)),
+            };
+            sh.send(Msg::DealsDone { req, result });
         });
     }
 
@@ -1678,6 +1779,7 @@ impl App {
                 self.price_show_history = !self.price_show_history;
             }
         });
+        trade_counter(ui);
 
         // ---- listings
         if let TradeState::Done(r) = &p.trade {
@@ -1740,23 +1842,26 @@ impl App {
             empty_state(ui, &format!("Maus im Spiel über dein Item halten und {hotkey} drücken."));
             return;
         };
-        let search = self.draw_upgrade(ui, &mut u);
+        let action = self.draw_upgrade(ui, &mut u);
         self.upgrade_percent = u.plan.percent;
         self.upgrade = Some(u);
-        if search {
-            self.start_upgrade_search();
+        match action {
+            UpgradeAction::None => {}
+            UpgradeAction::Search => self.start_upgrade_search(),
+            UpgradeAction::Hunt => self.start_hunt(),
         }
         let ctx = ui.ctx().clone();
         self.apply_settings(&ctx);
     }
 
-    /// Returns true if a new search should start.
-    fn draw_upgrade(&mut self, ui: &mut egui::Ui, u: &mut UpgradeState) -> bool {
+    fn draw_upgrade(&mut self, ui: &mut egui::Ui, u: &mut UpgradeState) -> UpgradeAction {
         let eco = self.eco();
         let ecor = eco.as_deref();
         let ex_per_div = ecor.map_or(100.0, |e| e.ex_per_div);
+        let hunting = self.upgrade_deals && deals::supported(&u.plan.item);
         let p = &mut u.plan;
-        let mut search = false;
+        // `search`: asked for; `auto`: a side effect of changing something, only while enough searches are left
+        let (mut search, mut auto) = (false, false);
         let mut focus = FieldFocus::Same;
 
         // ---- own item
@@ -1770,7 +1875,7 @@ impl App {
         if !upgrade::supported(&p.item) {
             ui.add_space(8.0);
             ui.label(theme::dim("Upgrades gibt es nur für Ausrüstung: Waffen, Rüstung, Schmuck und Jewels."));
-            return false;
+            return UpgradeAction::None;
         }
         ui.add_space(4.0);
 
@@ -1784,19 +1889,19 @@ impl App {
                     controller::read_character(&self.sh, true);
                 }
             });
-            let auto = self.draft.read_character;
+            let by_key = self.draft.read_character;
             match &self.character_note {
                 Some((text, ok)) => {
                     ui.label(RichText::new(text).color(if *ok { GOOD } else { BAD }).small());
                 }
-                None if self.draft.character.level == 0 && auto => {
+                None if self.draft.character.level == 0 && by_key => {
                     ui.label(RichText::new("Drück im Spiel C (Charakterfenster): Level und Attribute werden automatisch eingetragen.").color(GOLD_BRIGHT).small());
                 }
                 None if self.draft.character.level == 0 => {
                     ui.label(RichText::new("Öffne das Charakterfenster und klick auf „Einlesen“, oder trag die Werte ein.").color(GOLD_BRIGHT).small());
                 }
                 None => {
-                    ui.label(theme::dim(if auto { "Aktualisiert sich, wenn du im Spiel C drückst. 0 = nicht beachten." } else { "0 = nicht beachten." }).small());
+                    ui.label(theme::dim(if by_key { "Aktualisiert sich, wenn du im Spiel C drückst. 0 = nicht beachten." } else { "0 = nicht beachten." }).small());
                 }
             }
             if p.gives.iter().any(|g| *g > 0) {
@@ -1808,6 +1913,20 @@ impl App {
         });
         ui.add_space(4.0);
 
+        // ---- bargain finder or own filters
+        if deals::supported(&p.item) {
+            ui.columns(2, |c| {
+                for (ui, (on, text)) in c.iter_mut().zip([(true, "Schnäppchen finden"), (false, "Eigene Filter")]) {
+                    let text = RichText::new(text).color(if hunting == on { GOLD_BRIGHT } else { TEXT_DIM }).size(15.0);
+                    let b = egui::Button::new(text).selected(hunting == on).min_size(egui::vec2(ui.available_width(), 30.0));
+                    if ui.add(b).clicked() {
+                        self.upgrade_deals = on;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+        }
+
         // ---- same base or the whole category
         if let Some((_, cat)) = trade::category_for(&p.item.class) {
             ui.horizontal_wrapped(|ui| {
@@ -1816,7 +1935,7 @@ impl App {
                 ui.selectable_value(&mut p.exact, false, format!("Jede Basis ({cat})")).on_hover_text(format!("Alle Items der Kategorie {cat}, egal welche Basis"));
                 let name = p.exact_name();
                 ui.selectable_value(&mut p.exact, true, format!("Nur {name}")).on_hover_text(format!("Nur {name}, mit besseren Werten"));
-                search |= u.ready && before != p.exact;
+                auto |= u.ready && before != p.exact;
             });
             ui.add_space(4.0);
         }
@@ -1839,9 +1958,14 @@ impl App {
                 p.percent_changed();
             }
             // search once when the slider is released, not on every step (trade site rate limit)
-            search |= u.ready && (r.drag_stopped() || (r.changed() && !r.dragged()));
+            auto |= u.ready && (r.drag_stopped() || (r.changed() && !r.dragged()));
         });
         ui.add_space(4.0);
+        if hunting {
+            let hunt = self.draw_deals(ui, u, &mut focus);
+            self.overlay_focus(focus);
+            return if hunt { UpgradeAction::Hunt } else { UpgradeAction::None };
+        }
 
         // ---- weapon / armour values
         let percent = p.percent;
@@ -1934,18 +2058,7 @@ impl App {
             ui.label(theme::dim("Keine durchsuchbaren Mods gefunden.").small());
         }
 
-        // the overlay normally leaves the keyboard to the game: take it only while typing a number
-        match focus {
-            FieldFocus::Gained if self.view != View::Dashboard => {
-                self.overlay_typing = true;
-                win::focus_own();
-            }
-            FieldFocus::Lost if self.overlay_typing => {
-                self.overlay_typing = false;
-                win::focus_game();
-            }
-            _ => {}
-        }
+        self.overlay_focus(focus);
 
         // ---- options + actions
         ui.add_space(4.0);
@@ -1971,8 +2084,10 @@ impl App {
                 };
                 win::open_url(&url);
             }
-            search |= status_combo(ui, &mut self.trade_status) && u.ready;
+            auto |= status_combo(ui, &mut self.trade_status) && u.ready;
         });
+        trade_counter(ui);
+        search |= auto && crate::ratelimit::budget().searches > AUTO_SEARCH_RESERVE;
         if outdated && !search {
             ui.label(RichText::new("Filter geändert – auf „Suchen“ klicken").color(GOLD_BRIGHT).small());
         }
@@ -2028,10 +2143,11 @@ impl App {
                         });
                         ui.horizontal(|ui| {
                             ui.set_width(100.0);
-                            ui.add(egui::Label::new(RichText::new(&d.base).color(TEXT).size(12.0)).truncate());
-                        })
-                        .response
-                        .on_hover_text(&tip);
+                            let name = egui::Label::new(RichText::new(&d.base).color(TEXT).size(12.0)).truncate().sense(Sense::click());
+                            if ui.add(name).on_hover_text(format!("{tip}\n\nKlick: Angebot auf der Trade-Seite öffnen")).clicked() {
+                                win::open_url(&trade::listing_link(&self.sh.settings().league, l, self.trade_status));
+                            }
+                        });
                         for g in &shown {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -2057,7 +2173,132 @@ impl App {
                 });
             }
         }
-        search
+        if search { UpgradeAction::Search } else { UpgradeAction::None }
+    }
+
+    /// The overlay normally leaves the keyboard to the game: take it only while a number is typed.
+    fn overlay_focus(&mut self, focus: FieldFocus) {
+        match focus {
+            FieldFocus::Gained if self.view != View::Dashboard => {
+                self.overlay_typing = true;
+                win::focus_own();
+            }
+            FieldFocus::Lost if self.overlay_typing => {
+                self.overlay_typing = false;
+                win::focus_game();
+            }
+            _ => {}
+        }
+    }
+
+    /// Bargain finder; returns true if a hunt should start.
+    fn draw_deals(&mut self, ui: &mut egui::Ui, u: &mut UpgradeState, focus: &mut FieldFocus) -> bool {
+        let eco = self.eco();
+        let ecor = eco.as_deref();
+        let mut hunt = false;
+        let p = &mut u.plan;
+
+        let own = deals::rate_own(&p.item, self.deal_focus);
+        ui.horizontal(|ui| {
+            ui.label(theme::dim("Schaden"));
+            for (f, text) in [(Focus::All, "Alles"), (Focus::Phys, "Nur Physical"), (Focus::Ele, "Nur Elemental")] {
+                ui.selectable_value(&mut self.deal_focus, f, text);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(theme::dim("Budget"));
+            let r = ui
+                .add_sized([64.0, 24.0], egui::DragValue::new(&mut self.draft.deal_budget).range(0.1..=100000.0).speed(0.1).max_decimals(1))
+                .on_hover_text("Höchstpreis: ziehen oder anklicken und tippen");
+            focus.note(&r);
+            for (unit, text) in [("divine", "Divine"), ("exalted", "Exalted"), ("chaos", "Chaos")] {
+                if ui.selectable_label(self.draft.deal_unit == unit, text).clicked() && self.draft.deal_unit != unit {
+                    // same value in the other currency
+                    if let Some(e) = ecor {
+                        let v = self.draft.deal_budget / unit_rate(e, &self.draft.deal_unit).max(0.001) * unit_rate(e, unit);
+                        self.draft.deal_budget = ((v * 10.0).round() / 10.0).max(0.1);
+                    }
+                    self.draft.deal_unit = unit.into();
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            if !(p.exact && p.item.rarity == item::Rarity::Unique) {
+                ui.checkbox(&mut p.uniques, "Auch Uniques");
+            }
+            ui.checkbox(&mut p.corrupted, "Auch Corrupted");
+        });
+
+        let budget_ex = self.deal_budget_ex();
+        let loading = matches!(u.deals, DealState::Loading(_));
+        let free = crate::ratelimit::budget();
+        let enough = free.searches >= deals::SEARCHES;
+        ui.horizontal(|ui| {
+            let b = egui::Button::new(RichText::new("Schnäppchen suchen").color(GOLD_BRIGHT).size(15.0)).min_size(egui::vec2(170.0, 30.0));
+            let r = ui.add_enabled(u.ready && !loading && enough && budget_ex.is_some() && own.damage > 0.0, b);
+            hunt = r.on_hover_text(format!("Braucht {} Suchen", deals::SEARCHES)).clicked();
+            status_combo(ui, &mut self.trade_status);
+        });
+        trade_counter(ui);
+        if !enough && !loading && free.locked.is_none() {
+            ui.label(RichText::new(format!("Für eine Schnäppchen-Suche müssen {} Suchen frei sein. Kurz warten.", deals::SEARCHES)).color(GOLD).small());
+        }
+        if budget_ex.is_none() {
+            ui.label(theme::dim("Wechselkurse werden geladen…").small());
+        }
+        if own.damage <= 0.0 {
+            ui.label(RichText::new("Dein Item hat diese Schadensart nicht.").color(BAD));
+            return false;
+        }
+        let outdated = budget_ex.is_some_and(|b| u.hunted.as_ref().is_some_and(|h| *h != hunt_key(p, &self.draft.character, self.trade_status, self.deal_focus, b)));
+        if outdated && !loading {
+            ui.label(RichText::new("Einstellungen geändert: neu suchen für passende Ergebnisse").color(GOLD_BRIGHT).small());
+        }
+        ui.add_space(6.0);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(theme::dim("Dein Item:"));
+            ui.label(RichText::new(format!("{:.0} echter Schaden", own.damage)).color(TEXT).strong());
+        })
+        .response
+        .on_hover_text(format!("{}\n\n{REAL_DAMAGE_HELP}", hidden_text(&own)));
+        match &u.deals {
+            DealState::Idle => {
+                ui.label(theme::dim("Sucht in mehreren Preisklassen nach dem meisten Schaden fürs Geld. Dabei zählt auch Schaden, den die DPS-Anzeige verschweigt: Skill-Level, Krit, Elementarschaden mit Attacken und leere Runen-Sockel.").small());
+            }
+            DealState::Loading(step) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    let wait = crate::ratelimit::waiting_secs().map(|s| format!(", warte {s} s")).unwrap_or_default();
+                    ui.label(theme::dim(format!("Suche {step} von {}{wait}…", deals::SEARCHES)));
+                });
+                ui.ctx().request_repaint_after(Duration::from_millis(250));
+            }
+            DealState::Error(e) => {
+                ui.label(RichText::new(e).color(BAD));
+            }
+            DealState::Done(list, note) => {
+                if let Some(n) = note {
+                    ui.label(RichText::new(format!("Nur ein Teil der Suchen hat geklappt: {n}")).color(GOLD).small());
+                }
+                let price = |l: &trade::Listing| l.div.or_else(|| ecor.and_then(|e| trade::currency_to_div(e, &l.currency, l.amount)));
+                // rated anew on every frame (a few dozen listings), so the slider works without a search
+                let deals = deals::pick(list, &p.item, self.deal_focus, p.percent, price);
+                if deals.is_empty() {
+                    ui.label(RichText::new(format!("Nichts gefunden, das mindestens {:.0} % besser ist. Regler niedriger oder Budget höher stellen.", p.percent)).color(TEXT));
+                } else {
+                    ui.label(theme::dim("Von billig nach teuer, jeweils das Stärkste für den Preis. Klick öffnet das Angebot.").small());
+                }
+                for d in &deals {
+                    let l = &list[d.listing];
+                    if deal_row(ui, &self.icons, ecor, l, d) {
+                        win::open_url(&trade::listing_link(&self.sh.settings().league, l, self.trade_status));
+                    }
+                }
+            }
+        }
+        hunt
     }
 
     fn body_ritual(&mut self, ui: &mut egui::Ui) {
@@ -2873,6 +3114,114 @@ fn icon_button(ui: &mut egui::Ui, kind: IconKind) -> egui::Response {
         }
     }
     resp
+}
+
+enum UpgradeAction {
+    None,
+    Search,
+    Hunt,
+}
+
+/// Searches that changing a slider or option must leave for the user.
+const AUTO_SEARCH_RESERVE: usize = 3;
+
+const REAL_DAMAGE_HELP: &str = "„Echter Schaden“ = DPS der Anzeige (mit 20 % Qualität) plus das, was sie nicht zeigt:\n\
+    • Krit-Chance und Krit-Schaden der Waffe\n\
+    • +Level auf deine Skills: rund 5 % mehr Schaden je Level\n\
+    • Elementarschaden mit Attacken (angenommen: 150 % Erhöhungen aus Passiven und anderem Gear)\n\
+    • leere Runen-Sockel, als wären Greater Storm Runes drin\n\
+    Das ist eine Schätzung zum Vergleichen, nicht der Wert aus dem Spiel.";
+
+fn hidden_text(r: &deals::Rating) -> String {
+    let parts: Vec<String> = r.hidden.iter().map(|(name, gain)| format!("{name}: +{gain:.0} %")).collect();
+    if parts.is_empty() { "Kein zusätzlicher Schaden".into() } else { parts.join("\n") }
+}
+
+/// Identifies a hunt, to notice changed settings.
+fn hunt_key(p: &upgrade::Plan, ch: &crate::settings::Character, status: &str, focus: Focus, budget: f64) -> serde_json::Value {
+    serde_json::json!([p.base_query(ch, status), format!("{focus:?}"), (budget * 100.0).round()])
+}
+
+const TRADE_CACHE_FOR: Duration = Duration::from_secs(180);
+
+fn remember(cache: &mut Vec<(String, serde_json::Value, Instant, TradeResult)>, league: &str, query: &serde_json::Value, r: &TradeResult) {
+    cache.retain(|c| c.2.elapsed() < TRADE_CACHE_FOR && !(c.0 == league && c.1 == *query));
+    cache.push((league.into(), query.clone(), Instant::now(), r.clone()));
+}
+
+fn recall(cache: &[(String, serde_json::Value, Instant, TradeResult)], league: &str, query: &serde_json::Value) -> Option<TradeResult> {
+    cache.iter().find(|c| c.0 == league && c.1 == *query && c.2.elapsed() < TRADE_CACHE_FOR).map(|c| c.3.clone())
+}
+
+fn secs_text(s: u64) -> String {
+    if s < 60 { format!("{s} s") } else { format!("{}:{:02} min", s / 60, s % 60) }
+}
+
+/// "Noch 6 Suchen frei": how often the user may search before the trade site could lock us out.
+fn trade_counter(ui: &mut egui::Ui) {
+    let b = crate::ratelimit::budget();
+    let (text, color) = match (b.locked, b.searches, b.next) {
+        (Some(s), ..) => (format!("Trade-Seite hat dich gesperrt: noch {}", secs_text(s)), BAD),
+        (_, 0, next) => (format!("Pause: in {} geht es weiter (schützt dich vor der Sperre)", secs_text(next.unwrap_or(1))), GOLD),
+        (_, n, Some(next)) => (format!("Noch {n} {} frei, nächste in {}", if n == 1 { "Suche" } else { "Suchen" }, secs_text(next)), if n <= 3 { GOLD } else { TEXT_DIM }),
+        (_, n, None) => (format!("Noch {n} {} frei", if n == 1 { "Suche" } else { "Suchen" }), if n <= 3 { GOLD } else { GOOD }),
+    };
+    ui.horizontal(|ui| {
+        dot(ui, color, b.locked.is_none() && b.searches > 0);
+        ui.label(RichText::new(text).color(color).small());
+    })
+    .response
+    .on_hover_text(
+        "So viele Suchen gehen gerade, bevor die Trade-Seite dich sperren könnte. Nach 10 Minuten ist eine Suche wieder frei.\n\
+         Gezählt wird pro Internetanschluss: Suchen im Browser verbrauchen mit, die App sieht sie erst bei der nächsten eigenen Suche.\n\
+         Dieselbe Suche innerhalb von 3 Minuten kostet nichts.",
+    );
+    if b.locked.is_some() || b.next.is_some() {
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
+    } else {
+        ui.ctx().request_repaint_after(Duration::from_secs(5));
+    }
+}
+
+/// One offer of the bargain finder; true if clicked.
+fn deal_row(ui: &mut egui::Ui, icons: &Icons, eco: Option<&EconomyData>, l: &trade::Listing, d: &deals::Deal) -> bool {
+    let det = &l.details;
+    let frame = egui::Frame::new()
+        .fill(BG_RAISED)
+        .stroke(Stroke::new(1.0_f32, if d.tip { GOLD } else { BORDER }))
+        .corner_radius(5)
+        .inner_margin(egui::Margin::symmetric(8, 5));
+    let r = frame
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // the whole row is the button
+            ui.style_mut().interaction.selectable_labels = false;
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                price_label(ui, icons, eco, &fmt_amount(l.amount), &l.currency, 15.0, GOLD_BRIGHT);
+                ui.add_space(6.0);
+                ui.label(RichText::new(&det.base).color(TEXT));
+                if d.tip {
+                    ui.label(RichText::new("TIPP").color(GOLD_BRIGHT).small().strong());
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new(format!("{:+.0} %", d.gain)).color(if d.gain >= 0.0 { GOOD } else { BAD }).size(16.0).strong());
+                    ui.label(theme::dim(format!("{:.0}", d.rating.damage)));
+                });
+            });
+            let mut facts = vec![format!("Anzeige {:.0} DPS", det.value("dps").unwrap_or(0.0))];
+            // a normal 5 % crit is nothing special
+            facts.extend(d.rating.hidden.iter().filter(|h| !h.0.ends_with("Krit") && h.1 >= 1.0).take(2).map(|(n, g)| format!("{n} (+{g:.0} %)")));
+            if let Some(b) = d.below {
+                facts.push(format!("{b:.0} % billiger als ähnlich starke"));
+            }
+            ui.add(egui::Label::new(theme::dim(facts.join("  ·  ")).small()).wrap());
+        })
+        .response
+        .interact(Sense::click());
+    let listed = format!("Gelistet vor {}{}", l.indexed, if l.online { ", Verkäufer online" } else { "" });
+    r.on_hover_text(format!("{}\n\nNicht in der DPS-Anzeige:\n{}\n\n{listed}", listing_tip(det), hidden_text(&d.rating))).clicked()
 }
 
 #[derive(Clone, Copy, PartialEq)]

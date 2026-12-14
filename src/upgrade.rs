@@ -236,7 +236,8 @@ impl Plan {
         (set(ch.level), attrs)
     }
 
-    pub fn query(&self, ch: &Character, status: &str) -> Value {
+    /// Category/base, rarity, requirements: everything except the wanted values.
+    pub fn base_query(&self, ch: &Character, status: &str) -> Value {
         let mut types = serde_json::Map::new();
         if let (false, Some((cat, _))) = (self.exact, trade::category_for(&self.item.class)) {
             types.insert("category".into(), json!({ "option": cat }));
@@ -257,11 +258,6 @@ impl Plan {
                 q["type"] = json!(self.exact_name());
             }
         }
-        let eq: serde_json::Map<String, Value> =
-            self.goals.iter().filter(|g| g.enabled).map(|g| (g.key.to_string(), json!({ "min": g.min(self.percent) }))).collect();
-        if !eq.is_empty() {
-            q["filters"]["equipment_filters"] = json!({ "filters": eq });
-        }
         let (lvl, attrs) = self.limits(ch);
         let req: serde_json::Map<String, Value> = [("lvl", lvl), ("str", attrs[0]), ("dex", attrs[1]), ("int", attrs[2])]
             .into_iter()
@@ -272,6 +268,16 @@ impl Plan {
         }
         if !self.corrupted {
             q["filters"]["misc_filters"] = json!({ "filters": { "corrupted": { "option": "false" } } });
+        }
+        q
+    }
+
+    pub fn query(&self, ch: &Character, status: &str) -> Value {
+        let mut q = self.base_query(ch, status);
+        let eq: serde_json::Map<String, Value> =
+            self.goals.iter().filter(|g| g.enabled).map(|g| (g.key.to_string(), json!({ "min": g.min(self.percent) }))).collect();
+        if !eq.is_empty() {
+            q["filters"]["equipment_filters"] = json!({ "filters": eq });
         }
         let mods: Vec<Value> = self
             .mods
