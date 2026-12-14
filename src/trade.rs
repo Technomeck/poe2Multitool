@@ -60,6 +60,8 @@ pub struct ListingDetails {
     pub corrupted: bool,
     /// rune sockets without a rune
     pub empty_sockets: u32,
+    /// average fire/cold/lightning hit
+    pub ele_hit: [f64; 3],
 }
 
 impl ListingDetails {
@@ -84,6 +86,19 @@ impl ListingDetails {
             }
         }
         for p in list("properties") {
+            let name = plain_text(p["name"].as_str().unwrap_or_default());
+            if let Some(kind) = name.strip_suffix(" Damage") {
+                for v in p["values"].as_array().into_iter().flatten() {
+                    let n = item::numbers(&v[0].as_str().unwrap_or_default().replace('-', " - "));
+                    // "Elemental Damage" lists its types as display codes: 4 fire, 5 cold, 6 lightning
+                    let i = ["Fire", "Cold", "Lightning"].iter().position(|k| *k == kind).or_else(|| {
+                        (kind == "Elemental").then(|| v[1].as_u64().and_then(|c| (4..=6).contains(&c).then(|| c as usize - 4))).flatten()
+                    });
+                    if let (Some(i), [a, b, ..]) = (i, &n[..]) {
+                        out.ele_hit[i] += (a + b) / 2.0;
+                    }
+                }
+            }
             let key = match plain_text(p["name"].as_str().unwrap_or_default()).as_str() {
                 "Attacks per Second" => "aps",
                 "Critical Hit Chance" => "crit",
@@ -375,9 +390,10 @@ pub fn search_prio(league: &str, query: Value, eco: Option<&EconomyData>, prio: 
     search_body(league, body, eco, prio, 10)
 }
 
-/// Highest `key` first ("dps", "pdps", "edps"), with the first `take` listings.
-pub fn search_sorted(league: &str, query: Value, key: &str, take: usize, eco: Option<&EconomyData>) -> Result<TradeResult, String> {
-    search_body(league, json!({ "query": query, "sort": { key: "desc" } }), eco, Priority::High, take)
+/// Sorted by `key` ("dps", "pdps", "edps", "price"), with the first `take` listings.
+pub fn search_sorted(league: &str, query: Value, key: &str, descending: bool, take: usize, eco: Option<&EconomyData>) -> Result<TradeResult, String> {
+    let order = if descending { "desc" } else { "asc" };
+    search_body(league, json!({ "query": query, "sort": { key: order } }), eco, Priority::High, take)
 }
 
 /// Trade site link that shows just this listing (rare items have no link of their own):
@@ -706,13 +722,15 @@ mod tests {
             "properties": [
                 { "name": "[Bow]", "values": [] },
                 { "name": "[Critical|Critical Hit] Chance", "values": [["5.00%", 0]] },
-                { "name": "Attacks per Second", "values": [["1.15", 1]] }
+                { "name": "Attacks per Second", "values": [["1.15", 1]] },
+                { "name": "[ElementalDamage|Elemental] Damage", "values": [["22-33", 4], ["5-89", 6]] }
             ],
             "requirements": [{ "name": "Level", "values": [["61", 0]] }, { "name": "[Dexterity|Dex]", "values": [["108", 0]] }],
             "explicitMods": [{ "description": "+23 to [Dexterity|Dexterity]" }, "10% increased [Attack] Speed"]
         }));
         assert_eq!(d.value("dps"), Some(300.72));
         assert_eq!((d.value("aps"), d.value("crit")), (Some(1.15), Some(5.0)));
+        assert_eq!(d.ele_hit, [27.5, 0.0, 47.0]);
         assert_eq!((d.level, d.attrs), (Some(61), [0, 108, 0]));
         assert_eq!(d.mods, ["+23 to Dexterity", "10% increased Attack Speed"]);
     }

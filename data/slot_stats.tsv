@@ -1,0 +1,223 @@
+amulets	# to all attributes	1:3,11:6,22:9,33:12,44:15,55:17.5,66:19.5,75:21.5,82:23.5
+amulets	# to level of all melee skills	5:1,41:2,75:3
+amulets	# to level of all minion skills	5:1,41:2,75:3
+amulets	# to level of all projectile skills	5:1,41:2,75:3
+amulets	# to level of all spell skills	10:1,41:2,75:3
+amulets	# to level of all trap skills	5:1,41:2,75:3
+amulets	# to maximum energy shield	1:11,11:17.5,16:22.5,25:29,33:37.5,46:46.5,54:56.5,65:66,70:75,80:84.5
+amulets	# to maximum life	1:14.5,6:24.5,16:34.5,24:49.5,33:69.5,38:89.5,46:109.5,54:129.5,60:149.5
+amulets	# to spirit	16:31.5,25:35.5,33:40,46:44.5,54:48.5
+amulets	# to strength	1:6.5,11:10.5,22:14.5,33:18.5,44:22.5,55:26,66:29,74:32
+amulets	#% increased cast speed	1:10.5,18:13.5,35:15.5,51:17.5,60:19.5,66:22.5
+amulets	#% increased critical damage bonus	8:12,21:17,31:22,45:27,59:32,74:37
+amulets	#% increased critical hit chance	5:12,20:17,30:22,44:27,58:32,72:37.5
+amulets	#% increased maximum energy shield	2:12,16:17.5,33:23.5,46:29.5,54:35.5,65:41.5,75:47.5
+amulets	#% increased maximum life	33:3.5,60:5.5,75:7.5
+amulets	#% increased spell damage	1:11.5,16:17.5,33:23.5,46:29.5,60:35.5,75:42
+amulets	#% to all elemental resistances	12:4,26:7,40:10,54:13,68:15.5,80:17.5
+amulets	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+amulets	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+amulets	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+amulets	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+belts	# to maximum life	1:14.5,6:24.5,16:34.5,24:49.5,33:69.5,38:89.5,46:109.5,54:129.5,60:149.5,65:169.5
+belts	# to strength	1:6.5,11:10.5,22:14.5,33:18.5,44:22.5,55:26,66:29,74:32,81:35
+belts	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+belts	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+belts	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+belts	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+body armours	# to maximum energy shield	1:13.5,8:21,16:27.5,25:33,33:38.5,46:44.5,54:54,60:67,65:77,70:85.5,75:45.5,78:28,79:93.5
+body armours	# to maximum life	1:14.5,6:24.5,8:8.5,16:34.5,24:49.5,33:69.5,38:89.5,46:109.5,54:129.5,60:149.5,65:169.5,70:189.5,75:212,78:45.5,80:237.5
+body armours	# to spirit	16:31.5,25:35.5,33:40,46:44.5,54:48.5,60:52,65:55,78:59
+body armours	# to strength	1:6.5,11:10.5,22:14.5,33:18.5,44:22.5,55:26,66:29,74:32
+body armours	#% increased armour and energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,75:105.5,78:40.5
+body armours	#% increased armour, evasion and energy shield	2:20.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,75:105.5
+body armours	#% increased energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,75:105.5,78:40.5
+body armours	#% increased evasion and energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,75:105.5,78:40.5
+body armours	#% of armour also applies to elemental damage	1:16.5,16:22.5,36:28.5,48:34.5,66:40.5,81:47
+body armours	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+body armours	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+body armours	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+body armours	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+boots	# to maximum energy shield	1:13.5,8:21,16:27.5,25:33,33:38.5,46:44.5,54:54
+boots	# to maximum life	1:14.5,6:24.5,16:34.5,24:49.5,33:69.5,38:89.5,46:109.5,54:129.5,60:149.5
+boots	# to strength	1:6.5,11:10.5,22:14.5,33:18.5,44:22.5,55:26,66:29,74:32
+boots	#% increased armour and energy shield	2:20.5,10:9.5,16:34.5,19:17,33:49,38:23.5,46:61.5,48:29.5,54:73.5,60:85.5,63:35.5,65:96,74:40.5
+boots	#% increased armour, evasion and energy shield	2:20.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,75:105.5
+boots	#% increased energy shield	2:20.5,10:9.5,16:34.5,19:17,33:49,38:23.5,46:61.5,48:29.5,54:73.5,60:85.5,63:35.5,65:96,74:40.5
+boots	#% increased evasion and energy shield	2:20.5,10:9.5,16:34.5,19:17,33:49,38:23.5,46:61.5,48:29.5,54:73.5,60:85.5,63:35.5,65:96,74:40.5
+boots	#% increased movement speed	1:10,16:15,33:20,46:25,65:30,82:35
+boots	#% of armour also applies to elemental damage	1:16.5,16:22.5,36:28.5,48:34.5,66:40.5
+boots	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+boots	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+boots	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+boots	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+bucklers	# to maximum life	1:14.5,6:24.5,16:34.5,24:49.5,33:69.5,38:89.5,46:109.5,54:129.5,60:149.5,65:169.5,70:189.5
+bucklers	#% to all maximum elemental resistances	75:1,81:2
+bucklers	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+bucklers	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+bucklers	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+bucklers	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+bucklers	#% to maximum chaos resistance	68:1,75:2,81:3
+bucklers	#% to maximum cold resistance	68:1,75:2,81:3
+bucklers	#% to maximum fire resistance	68:1,75:2,81:3
+bucklers	#% to maximum lightning resistance	68:1,75:2,81:3
+foci	# to level of all spell skills	33:1
+foci	# to maximum energy shield	1:13.5,8:21,16:27.5,25:33,33:38.5,46:44.5,54:54,60:67,65:77,70:85.5
+foci	#% increased cast speed	1:10.5,15:14,30:17,45:20,60:23,70:26
+foci	#% increased critical hit chance for spells	11:30,21:36.5,28:43,41:50,59:56.5
+foci	#% increased critical spell damage bonus	8:12,21:17,30:22,44:27,59:32
+foci	#% increased energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,78:40.5
+foci	#% more spell damage	1:11,12:14,25:16.5,40:18.5,55:20.5
+foci	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+foci	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+foci	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+foci	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+gloves	# to level of all melee skills	5:1,41:2
+gloves	# to maximum energy shield	1:13.5,8:21,16:27.5,25:33,33:38.5,46:44.5,54:54
+gloves	# to maximum life	1:14.5,6:24.5,8:8.5,16:34.5,24:49.5,33:69.5,38:89.5,46:109.5,54:129.5,60:149.5,78:45.5
+gloves	# to strength	1:6.5,11:10.5,22:14.5,33:18.5,44:22.5,55:26,66:29,74:32
+gloves	#% increased armour and energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,78:40.5
+gloves	#% increased armour, evasion and energy shield	2:20.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,75:105.5
+gloves	#% increased attack speed	1:6,22:9,37:12,60:15
+gloves	#% increased critical hit chance	5:12,20:17,30:22,44:27,58:32
+gloves	#% increased energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,78:40.5
+gloves	#% increased evasion and energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,78:40.5
+gloves	#% of armour also applies to elemental damage	1:16.5,16:22.5,36:28.5,48:34.5,66:40.5
+gloves	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+gloves	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+gloves	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+gloves	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+gloves	adds # to # cold damage to attacks	1:1.8,8:5,16:7.8,33:10.3,46:12.8,54:15.8,60:18.8,65:23,75:28.5
+gloves	adds # to # fire damage to attacks	1:2.3,8:5.8,16:9.3,33:12.8,46:15.8,54:18.5,60:22.8,65:28.3,75:34
+gloves	adds # to # lightning damage to attacks	1:3,8:6.8,16:10,33:13,46:15.5,54:19,60:22.8,65:27.8,75:34
+gloves	adds # to # physical damage to attacks	1:2.3,8:3.8,16:4.8,33:7.3,46:8.5,54:11.3,60:13,65:17.3,75:21.3
+helmets	# to level of all minion skills	5:1,41:2
+helmets	# to maximum energy shield	1:13.5,8:21,16:27.5,25:33,33:38.5,46:44.5,54:54,60:67
+helmets	# to maximum life	1:14.5,6:24.5,8:8.5,16:34.5,24:49.5,33:69.5,38:89.5,46:109.5,54:129.5,60:149.5,65:169.5,78:45.5
+helmets	# to strength	1:6.5,11:10.5,22:14.5,33:18.5,44:22.5,55:26,66:29,74:32
+helmets	#% increased armour and energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,78:40.5
+helmets	#% increased armour, evasion and energy shield	2:20.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,75:105.5
+helmets	#% increased critical hit chance	5:12,20:17,30:22,44:27,58:32
+helmets	#% increased energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,78:40.5
+helmets	#% increased evasion and energy shield	2:20.5,8:9.5,16:34.5,33:49,46:61.5,54:73.5,60:85.5,65:96,78:40.5
+helmets	#% of armour also applies to elemental damage	1:16.5,16:22.5,36:28.5,48:34.5,66:40.5
+helmets	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+helmets	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+helmets	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+helmets	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+jewels	#% increased armour, evasion and energy shield from equipped shield	1:25
+jewels	#% increased attack damage	1:10
+jewels	#% increased attack speed	1:3
+jewels	#% increased cast speed	1:3
+jewels	#% increased chaos damage	1:10
+jewels	#% increased cold damage	1:10
+jewels	#% increased critical damage bonus	1:15
+jewels	#% increased damage with ambushing skills	1:12.5
+jewels	#% increased damage with bows	1:10.5
+jewels	#% increased damage with crossbows	1:10.5
+jewels	#% increased damage with daggers	1:10.5
+jewels	#% increased damage with maces	1:10.5
+jewels	#% increased damage with plant skills	1:10
+jewels	#% increased damage with quarterstaves	1:10.5
+jewels	#% increased damage with spears	1:10.5
+jewels	#% increased damage with swords	1:10.5
+jewels	#% increased elemental damage	1:10
+jewels	#% increased energy shield from equipped focus	1:40
+jewels	#% increased fire damage	1:10
+jewels	#% increased global physical damage	1:10
+jewels	#% increased hazard damage	1:15
+jewels	#% increased lightning damage	1:10
+jewels	#% increased maximum energy shield	1:15
+jewels	#% increased melee damage	1:10
+jewels	#% increased movement speed	1:1.5
+jewels	#% increased parry damage	1:20
+jewels	#% increased projectile damage	1:10
+jewels	#% increased spell damage	1:10
+jewels	#% increased trap damage	1:10.5
+jewels	#% to maximum cold resistance	1:1
+jewels	#% to maximum fire resistance	1:1
+jewels	#% to maximum lightning resistance	1:1
+jewels	damage penetrates #% cold resistance	1:7.5
+jewels	damage penetrates #% fire resistance	1:7.5
+jewels	damage penetrates #% lightning resistance	1:7.5
+jewels	empowered attacks deal #% increased damage	1:15
+jewels	fragment skills deal #% increased damage	1:12.5
+jewels	herald skills deal #% increased damage	1:20
+jewels	minions deal #% increased damage	1:10
+jewels	offerings have #% increased maximum life	1:20
+jewels	recover #% of maximum life on kill	1:1.5
+jewels	shades have #% increased maximum life	1:12.5
+jewels	triggered spells deal #% increased spell damage	1:14
+quivers	# to level of all projectile skills	5:1
+quivers	#% increased attack speed	1:6,22:9,37:12,60:15
+quivers	#% increased critical damage bonus for attack damage	8:12,21:17,31:22,45:27,59:32,74:37
+quivers	#% increased critical hit chance for attacks	5:12,20:17,30:22,44:27,58:32,72:36.5
+quivers	#% increased damage with bow skills	1:15.5,16:23,33:28,46:33,60:38,81:43
+quivers	adds # to # cold damage to attacks	1:1.8,8:5,16:7.8,33:10.3,46:12.8,54:15.8,60:18.8,65:23
+quivers	adds # to # fire damage to attacks	1:2.3,8:5.8,16:9.3,33:12.8,46:15.8,54:18.5,60:22.8,65:28.3
+quivers	adds # to # lightning damage to attacks	1:3,8:6.8,16:10,33:13,46:15.5,54:19,60:22.8,65:27.8
+quivers	adds # to # physical damage to attacks	1:2.3,8:3.8,16:4.8,33:7.3,46:8.5,54:11.3,60:13,65:17.3,75:21.3
+rings	# to all attributes	1:3,11:6,22:9,33:12
+rings	# to maximum life	1:14.5,6:24.5,16:34.5,24:49.5,33:69.5,38:89.5,46:109.5,54:129.5
+rings	# to strength	1:6.5,11:10.5,22:14.5,33:18.5,44:22.5,55:26,66:29,74:32
+rings	#% increased cast speed	1:10.5,18:13.5,35:15.5,51:17.5,60:19.5
+rings	#% increased chaos damage	8:10,16:15,33:20,46:25.5,65:31.5,75:37.5
+rings	#% increased cold damage	8:10,16:15,33:20,46:25.5,65:31.5,75:37.5
+rings	#% increased fire damage	8:10,16:15,33:20,46:25.5,65:31.5,75:37.5
+rings	#% increased lightning damage	8:10,16:15,33:20,46:25.5,65:31.5,75:37.5
+rings	#% to all elemental resistances	12:4,26:7,40:10,54:13,68:15.5
+rings	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+rings	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+rings	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+rings	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+rings	adds # to # cold damage to attacks	1:1.8,8:5,16:7.8,33:10.3,46:12.8,54:15.8,60:18.8,65:23,75:28.5
+rings	adds # to # fire damage to attacks	1:2.3,8:5.8,16:9.3,33:12.8,46:15.8,54:18.5,60:22.8,65:28.3,75:34
+rings	adds # to # lightning damage to attacks	1:3,8:6.8,16:10,33:13,46:15.5,54:19,60:22.8,65:27.8,75:34
+rings	adds # to # physical damage to attacks	1:2.3,8:3.8,16:4.8,33:7.3,46:8.5,54:11.3,60:13,65:17.3,75:21.3
+sceptres	# to level of all minion skills	2:1,25:2,55:3,78:4
+sceptres	# to strength	1:6.5,11:10.5,22:14.5,33:18.5,44:22.5,55:26,66:29,74:32
+sceptres	#% increased spirit	1:23,2:12,8:29.5,11:16.5,16:35.5,26:20.5,33:41.5,36:24.5,46:47.5,48:28.5,58:32.5,60:53,70:36.5,75:58,82:63
+shields	# to maximum energy shield	1:6.5,16:12,33:18.5,46:23.5,54:27.5,60:33,65:39.5
+shields	# to maximum life	1:14.5,6:24.5,16:34.5,24:49.5,33:69.5,38:89.5,46:109.5,54:129.5,60:149.5,65:169.5,70:189.5
+shields	# to strength	1:6.5,11:10.5,22:14.5,33:18.5,44:22.5,55:26,66:29,74:32
+shields	#% additional physical damage reduction	32:4,41:5,53:6,66:7,77:8
+shields	#% increased armour and energy shield	2:20.5,10:9.5,16:34.5,19:17,33:49,38:23.5,46:61.5,48:29.5,54:73.5,60:85.5,63:35.5,65:96,74:40.5,75:105.5
+shields	#% increased energy shield	75:105.5
+shields	#% increased evasion and energy shield	75:105.5
+shields	#% of armour also applies to elemental damage	1:16.5,16:22.5,36:28.5,48:34.5,66:40.5,81:47
+shields	#% to all elemental resistances	12:4,26:7,40:10,54:13,68:15.5,80:17.5
+shields	#% to all maximum elemental resistances	75:1,81:2
+shields	#% to chaos resistance	16:5.5,30:9.5,44:13.5,56:17.5,68:21.5,81:25.5
+shields	#% to cold resistance	1:8,14:13,26:18,38:23,50:28,60:33,71:38,82:43
+shields	#% to fire resistance	1:8,12:13,24:18,36:23,48:28,60:33,71:38,82:43
+shields	#% to lightning resistance	1:8,13:13,25:18,37:23,49:28,60:33,71:38,82:43
+shields	#% to maximum chaos resistance	68:1,75:2,81:3
+shields	#% to maximum cold resistance	68:1,75:2,81:3
+shields	#% to maximum fire resistance	68:1,75:2,81:3
+shields	#% to maximum lightning resistance	68:1,75:2,81:3
+staves	# to level of all chaos spell skills	2:1,18:2,36:3,55:4,78:5
+staves	# to level of all cold spell skills	2:1,18:2,36:3,55:4,78:5
+staves	# to level of all fire spell skills	2:1,18:2,36:3,55:4,78:5
+staves	# to level of all lightning spell skills	2:1,18:2,36:3,55:4,78:5
+staves	# to level of all physical spell skills	2:1,18:2,36:3,55:4,78:5
+staves	# to level of all spell skills	5:1,33:2,55:3,78:4
+staves	#% increased cast speed	1:16,15:21,30:26,45:31,60:35.5,70:40,80:45.5
+staves	#% increased critical hit chance for spells	11:44.5,21:54.5,28:64.5,41:74.5,59:84.5,76:99.5
+staves	#% increased critical spell damage bonus	8:18,21:26,30:33,44:41,59:48,73:56
+staves	#% more spell damage	1:34.5,2:12.5,8:40.5,11:16.5,16:47,23:20,33:54,38:23.5,46:62,48:28,60:71.5,63:32.5,70:82,79:37.5,80:93.5
+staves	gain #% of damage as extra cold damage	5:28,16:33.5,33:39.5,46:45.5,60:51.5,80:57.5
+staves	gain #% of damage as extra fire damage	5:28,16:33.5,33:39.5,46:45.5,60:51.5,80:57.5
+staves	gain #% of damage as extra lightning damage	5:28,16:33.5,33:39.5,46:45.5,60:51.5,80:57.5
+wands	# to level of all chaos spell skills	2:1,24:2,48:3,75:4
+wands	# to level of all cold spell skills	2:1,24:2,48:3,75:4
+wands	# to level of all fire spell skills	2:1,24:2,48:3,75:4
+wands	# to level of all lightning spell skills	2:1,24:2,48:3,75:4
+wands	# to level of all physical spell skills	2:1,24:2,48:3,75:4
+wands	# to level of all spell skills	5:1,35:2,60:3
+wands	#% increased cast speed	1:10.5,15:14,30:17,45:20,60:23,70:26,80:29
+wands	#% increased critical hit chance for spells	11:30,21:36.5,28:43,41:50,59:56.5,76:66.5
+wands	#% increased critical spell damage bonus	8:12,21:17,30:22,44:27,59:32,73:37
+wands	#% more spell damage	1:21.5,2:9.5,8:25,11:11.5,16:29,23:14,33:34,38:17,46:39,60:44,70:49,80:54.5
+wands	gain #% of damage as extra cold damage	5:14,16:17,33:20,46:23,60:26,80:29
+wands	gain #% of damage as extra fire damage	5:14,16:17,33:20,46:23,60:26,80:29
+wands	gain #% of damage as extra lightning damage	5:14,16:17,33:20,46:23,60:26,80:29

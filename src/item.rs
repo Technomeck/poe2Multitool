@@ -72,6 +72,8 @@ pub struct Item {
 pub struct Props {
     pub phys: Option<(f64, f64)>,
     pub ele: Vec<(f64, f64)>,
+    /// average fire/cold/lightning hit
+    pub ele_hit: [f64; 3],
     pub chaos: Option<(f64, f64)>,
     pub crit: Option<f64>,
     pub aps: Option<f64>,
@@ -126,6 +128,17 @@ fn parse_prop(line: &str, p: &mut Props) -> bool {
         .or_else(|| line.strip_prefix("Lightning Damage: "))
     {
         p.ele.extend(ranges(v));
+        // "Lightning Damage: 4-199", or "Elemental Damage: 5-9 (fire), 1-20 (lightning)"
+        for part in v.split(',') {
+            let named = format!("{} {}", line.split(':').next().unwrap_or_default(), part).to_lowercase();
+            let kind = ["fire", "cold", "lightning"].iter().position(|k| named.contains(k));
+            for r in ranges(part) {
+                match kind {
+                    Some(i) => p.ele_hit[i] += avg(r),
+                    None => p.ele_hit.iter_mut().for_each(|h| *h += avg(r) / 3.0),
+                }
+            }
+        }
     } else if let Some(v) = line.strip_prefix("Chaos Damage: ") {
         p.chaos = ranges(v).first().copied();
     } else if let Some(v) = line.strip_prefix("Critical Hit Chance: ") {
@@ -451,6 +464,7 @@ Corrupted";
         let p = &it.props;
         assert_eq!(p.phys, Some((41.0, 77.0)));
         assert_eq!(p.ele, vec![(4.0, 68.0)]);
+        assert_eq!(p.ele_hit, [0.0, 0.0, 36.0]);
         assert_eq!(p.aps, Some(1.1));
         assert_eq!(p.crit, Some(5.0));
         assert_eq!(p.sockets, 2);

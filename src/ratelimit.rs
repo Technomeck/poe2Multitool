@@ -10,7 +10,8 @@
 //! The published rules are not the whole truth: in Dec 2026 the site answered "locked for 600 s" although
 //! no rule has that penalty and all counters were low. Both times it came after about 30-35 requests,
 //! searches and fetches together, within ten minutes. So the app stays below that, gets even more careful
-//! for a while after a lockout, and remembers its requests across restarts.
+//! after every lockout (repeated ones get longer: 600 s, 600 s, 1800 s), and remembers its requests across
+//! restarts.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -41,22 +42,25 @@ struct Rule {
 
 /// Own limit: all requests (searches + fetches) in ten minutes, and the same after a lockout.
 const TOTAL: usize = 24;
-const TOTAL_CAREFUL: usize = 16;
+/// after the first, second, third lockout of the last hours
+const TOTAL_CAREFUL: [usize; 3] = [16, 12, 8];
 const TOTAL_PERIOD: Duration = Duration::from_secs(600);
 /// One search = the search itself and one fetch of ten listings.
 const SEARCH_COST: usize = 2;
-const CAREFUL_FOR: Duration = Duration::from_secs(2 * 3600);
+const CAREFUL_FOR: Duration = Duration::from_secs(6 * 3600);
 
 struct PoolState {
     rules: Vec<Rule>,
     careful_until: Option<Instant>,
+    /// lockouts while being careful
+    strikes: usize,
     history: VecDeque<Instant>,
     blocked_until: Option<Instant>,
 }
 
 impl PoolState {
     fn new(rules: &[(u32, u64)]) -> Self {
-        Self { rules: rules.iter().map(|&(hits, period)| Rule { hits, period, reported: None }).collect(), careful_until: None, history: VecDeque::new(), blocked_until: None }
+        Self { rules: rules.iter().map(|&(hits, period)| Rule { hits, period, reported: None }).collect(), careful_until: None, strikes: 0, history: VecDeque::new(), blocked_until: None }
     }
 
     /// Requests counted for a rule: our own, or what the server reported plus ours since then.
@@ -116,7 +120,8 @@ impl Rule {
 
 /// Own limit over both pools: (searches still free, wait for the next one).
 fn total_left(pools: &[PoolState; 2], now: Instant) -> (usize, Duration) {
-    let limit = if pools[0].careful_until.is_some_and(|t| t > now) { TOTAL_CAREFUL } else { TOTAL };
+    let careful = pools[0].careful_until.is_some_and(|t| t > now);
+    let limit = if careful { TOTAL_CAREFUL[pools[0].strikes.clamp(1, TOTAL_CAREFUL.len()) - 1] } else { TOTAL };
     let mut ages: Vec<Duration> = pools.iter().flat_map(|p| &p.history).map(|t| now.duration_since(*t)).filter(|a| *a < TOTAL_PERIOD).collect();
     ages.sort();
     let free = limit.saturating_sub(ages.len()) / SEARCH_COST;
@@ -155,6 +160,7 @@ struct Saved {
     history: Vec<u64>,
     blocked_until: u64,
     careful_until: u64,
+    strikes: usize,
 }
 
 impl PoolState {
@@ -164,6 +170,7 @@ impl PoolState {
             history: self.history.iter().map(|t| unix.saturating_sub(now.duration_since(*t).as_secs())).collect(),
             blocked_until: later(self.blocked_until),
             careful_until: later(self.careful_until),
+            strikes: self.strikes,
         }
     }
 
@@ -173,6 +180,7 @@ impl PoolState {
         let later = |t: u64| (t > unix).then(|| now + Duration::from_secs(t - unix));
         self.blocked_until = later(s.blocked_until);
         self.careful_until = later(s.careful_until);
+        self.strikes = s.strikes;
     }
 }
 
@@ -295,6 +303,11 @@ pub fn blocked(pool: Pool, secs: u64) {
     for p in pools.iter_mut() {
         p.blocked_until = p.blocked_until.max(Some(now + Duration::from_secs(secs)));
     }
+    // several requests may run into the same lockout
+    let same = pools[0].careful_until.is_some_and(|t| t > now + CAREFUL_FOR - Duration::from_secs(30));
+    if !same {
+        pools[0].strikes = if pools[0].careful_until.is_some_and(|t| t > now) { pools[0].strikes + 1 } else { 1 };
+    }
     pools[0].careful_until = Some(now + Duration::from_secs(secs) + CAREFUL_FOR);
     persist(&pools);
 }
@@ -358,7 +371,9 @@ mod tests {
         assert_eq!(total_left(&p, t + Duration::from_secs(601)).0, 1);
         p[0].careful_until = Some(t + Duration::from_secs(3600));
         assert_eq!(total_left(&p, t + Duration::from_secs(601)).0, 0);
-        assert_eq!(total_left(&p, t + Duration::from_secs(700)).0, TOTAL_CAREFUL / 2);
+        assert_eq!(total_left(&p, t + Duration::from_secs(700)).0, TOTAL_CAREFUL[0] / 2);
+        p[0].strikes = 5;
+        assert_eq!(total_left(&p, t + Duration::from_secs(700)).0, TOTAL_CAREFUL[2] / 2);
     }
 
     #[test]

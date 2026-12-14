@@ -68,11 +68,13 @@ pub enum Msg {
     UpgradeItem { id: u64, item: Box<Item> },
     UpgradeMods { id: u64, filters: Vec<StatFilter> },
     /// level/attributes read from the character panel; None = panel not found (only when asked for)
-    CharacterRead(Option<crate::settings::Character>),
+    CharacterRead(Option<(crate::settings::Character, crate::settings::Panel)>),
     /// bargain hunt: search number `step` is running
     DealsStep { req: u64, step: usize },
-    /// listings of all searches, and a note if the hunt had to stop early
-    DealsDone { req: u64, result: Result<(Vec<trade::Listing>, Option<String>), String> },
+    /// listings of one finished search; shown while the next one is still running
+    DealsPart { req: u64, listings: Vec<trade::Listing>, total: u32, strength: i32 },
+    /// number of searches that ran (or were skipped as hopeless), and an error if it had to stop
+    DealsDone { req: u64, done: usize, error: Option<String> },
     UpgradeDone { req: u64, result: Result<trade::TradeResult, String> },
     Reveal(Result<Vec<RevealHit>, String>),
     RitualProgress(usize, usize),
@@ -375,7 +377,11 @@ pub fn read_character(sh: &Arc<Shared>, asked: bool) {
             let Some(game) = win::game_window().and_then(win::client_rect).filter(|r| r.w > 0 && r.h > 0) else { break };
             // the panel fills the left side, nothing else is needed
             let left = Rect { w: game.w.min(game.h * 2 / 3), ..game };
-            match capture::capture(left).and_then(|img| crate::character::scan(&img)) {
+            let read = capture::capture(left).and_then(|img| {
+                let Some(c) = crate::character::scan(&img)? else { return Ok(None) };
+                Ok(Some((c, crate::character::scan_panel(&img)?)))
+            });
+            match read {
                 Ok(c) => found = c,
                 Err(e) => log::warn!("character scan: {e}"),
             }

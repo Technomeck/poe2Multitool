@@ -4,7 +4,7 @@
 use crate::capture::Image;
 use crate::gamedata::similarity;
 use crate::ocr::{self, OcrLine};
-use crate::settings::Character;
+use crate::settings::{Character, Panel};
 
 /// The header of the panel as fractions of the game height (the panel is docked to the left edge
 /// and scales with the height only).
@@ -104,6 +104,62 @@ pub fn scan(game: &Image) -> Result<Option<Character>, String> {
     Ok(None)
 }
 
+/// Life, defences and resistances further down on the panel. Best effort: every value needs two equal
+/// readings, the rest stays None.
+pub fn scan_panel(game: &Image) -> Result<Panel, String> {
+    let h = game.h as f32;
+    let top = 0.22 * h;
+    let img = game.crop(0, top as u32, (0.62 * h) as u32, (0.33 * h) as u32);
+    let mut votes: [Vec<i32>; 8] = Default::default();
+    for t in [1620.0, 2160.0, 2700.0, 3240.0] {
+        for (v, got) in votes.iter_mut().zip(parse_panel(&ocr::recognize(&img, t / h)?, h)) {
+            v.extend(got);
+        }
+    }
+    let pick = |v: &Vec<i32>| v.iter().copied().find(|x| v.iter().filter(|y| *y == x).count() >= 2);
+    let num = |i: usize| pick(&votes[i]).map(|v| v.max(0) as u32);
+    Ok(Panel {
+        life: num(0).filter(|v| *v > 0),
+        es: num(1),
+        armour: num(2).filter(|v| *v <= 100),
+        evasion: num(3).filter(|v| *v <= 100),
+        res: [4, 5, 6, 7].map(|i| pick(&votes[i]).filter(|v| (-200..=300).contains(v))),
+    })
+}
+
+/// [life, energy shield, armour, evasion, fire, cold, lightning, chaos]
+fn parse_panel(lines: &[OcrLine], h: f32) -> [Option<i32>; 8] {
+    let center = |l: &OcrLine| (l.x + l.w / 2.0, l.y + l.h / 2.0);
+    let is = |l: &OcrLine, name: &str| similarity(&l.text.to_lowercase(), name) >= 0.75;
+    // "1315" below "LIFE", "47%" below "EVASION"
+    let below = |name: &str| {
+        let (cx, cy) = lines.iter().find(|l| is(l, name)).map(center)?;
+        lines
+            .iter()
+            .filter(|l| {
+                let (x, y) = center(l);
+                (x - cx).abs() < 0.04 * h && y > cy + 0.012 * h && y < cy + 0.036 * h
+            })
+            .find_map(|l| number(l.text.trim().trim_end_matches('%')))
+            .map(|v| v as i32)
+    };
+    // "51% (51%)" right of "FIRE": the second number is the uncapped value
+    let right = |name: &str| {
+        let label = lines.iter().find(|l| l.text.split_whitespace().next().is_some_and(|w| similarity(&w.to_lowercase(), name) >= 0.75))?;
+        let cy = center(label).1;
+        let same_row = lines.iter().filter(|l| (center(l).1 - cy).abs() < 0.008 * h && l.x >= label.x && l.x < label.x + 0.2 * h);
+        same_row.flat_map(|l| l.text.split_whitespace()).filter(|t| t.contains('%')).filter_map(signed).last()
+    };
+    [below("life"), below("energy shield"), below("armour"), below("evasion"), right("fire"), right("cold"), right("lightning"), right("chaos")]
+}
+
+/// "(-20%)" -> -20
+fn signed(t: &str) -> Option<i32> {
+    let t = t.trim_matches(['(', ')']);
+    let v = number(t.trim_end_matches('%').trim_start_matches('-'))? as i32;
+    Some(if t.starts_with('-') { -v } else { v })
+}
+
 /// All four numbers must have been read the same way twice.
 fn decide(votes: &[Vec<u32>; 4]) -> Option<Character> {
     let pick = |v: &Vec<u32>| v.iter().copied().find(|x| v.iter().filter(|y| *y == x).count() >= 2);
@@ -131,6 +187,26 @@ mod tests {
         assert_eq!(parse(&l), [Some(74), Some(66), Some(159), Some(62)]);
         // item text elsewhere must not count: no number next to the word
         assert_eq!(parse(&[line("+29 to Dexterity", 0.0, 0.0, 90.0), line("66", 200.0, 80.0, 10.0)]), [None; 4]);
+    }
+
+    #[test]
+    fn parses_life_and_resistances() {
+        let l = [
+            line("LIFE", 96.0, 271.0, 24.0),
+            line("1315", 92.0, 296.0, 30.0),
+            line("ENERGY SHIELD", 208.0, 271.0, 100.0),
+            line("401", 246.0, 296.0, 22.0),
+            line("EVASION", 304.0, 378.0, 55.0),
+            line("47%", 318.0, 402.0, 29.0),
+            line("ARMOUR", 147.0, 378.0, 59.0),
+            line("FIRE", 115.0, 483.0, 26.0),
+            line("51% (51%)", 234.0, 482.0, 72.0),
+            line("COLD", 396.0, 482.0, 36.0),
+            line("(-20%)", 550.0, 483.0, 39.0),
+            line("LIGHTNING 75% (82%)", 115.0, 540.0, 190.0),
+            line("CHAOS", 396.0, 540.0, 46.0),
+        ];
+        assert_eq!(parse_panel(&l, 1070.0), [Some(1315), Some(401), None, Some(47), Some(51), Some(-20), Some(82), None]);
     }
 
     #[test]

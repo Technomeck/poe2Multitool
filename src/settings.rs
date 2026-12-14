@@ -68,6 +68,61 @@ pub struct Character {
     pub intelligence: u32,
 }
 
+/// More from the character panel, for rating items. None = not readable.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Panel {
+    pub life: Option<u32>,
+    pub es: Option<u32>,
+    /// chances in %
+    pub evasion: Option<u32>,
+    pub armour: Option<u32>,
+    /// fire, cold, lightning, chaos in %, not capped
+    pub res: [Option<i32>; 4],
+}
+
+impl Panel {
+    pub fn known(&self) -> bool {
+        self.life.is_some() && self.res[..3].iter().any(|r| r.is_some())
+    }
+
+    /// Unknown values filled with typical ones for the level.
+    pub fn or_typical(&self, level: u32) -> Self {
+        let l = level.max(1);
+        let r = |i: usize, v| Some(self.res[i].unwrap_or(v));
+        Self {
+            life: Some(self.life.unwrap_or(l * 18)),
+            es: Some(self.es.unwrap_or(0)),
+            evasion: Some(self.evasion.unwrap_or(0)),
+            armour: Some(self.armour.unwrap_or(0)),
+            res: [r(0, 40), r(1, 40), r(2, 40), r(3, 0)],
+        }
+    }
+
+    /// Newer readings win, what could not be read stays.
+    pub fn update(&mut self, new: &Panel) {
+        self.life = new.life.or(self.life);
+        self.es = new.es.or(self.es);
+        self.evasion = new.evasion.or(self.evasion);
+        self.armour = new.armour.or(self.armour);
+        for (a, b) in self.res.iter_mut().zip(new.res) {
+            *a = b.or(*a);
+        }
+    }
+}
+
+/// The last attack weapon looked up with "Upgrade Item": rings, gloves etc. are rated with it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedWeapon {
+    pub name: String,
+    pub class: String,
+    /// average physical/fire/cold/lightning/chaos hit
+    pub hit: [f64; 5],
+    pub aps: f64,
+    pub crit: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -80,6 +135,10 @@ pub struct Settings {
     /// Bargain finder: highest price and its currency ("divine" / "exalted" / "chaos").
     pub deal_budget: f64,
     pub deal_unit: String,
+    pub panel: Panel,
+    pub weapon: Option<SavedWeapon>,
+    /// main skill for the total damage, empty = average of all skills
+    pub main_skill: String,
     /// Ritual Loot and Essences: highlight items worth at least this many Exalted Orbs.
     pub ritual_threshold_ex: f32,
     /// Copy items with Ctrl+Alt+C (advanced description with mod tiers).
@@ -106,6 +165,9 @@ impl Default for Settings {
             read_character: true,
             deal_budget: 1.0,
             deal_unit: "divine".into(),
+            panel: Panel::default(),
+            weapon: None,
+            main_skill: String::new(),
             ritual_threshold_ex: 5.0,
             advanced_copy: true,
             hotkeys_only_in_game: true,

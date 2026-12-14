@@ -258,7 +258,11 @@ impl Plan {
                 q["type"] = json!(self.exact_name());
             }
         }
-        let (lvl, attrs) = self.limits(ch);
+        let (lvl, mut attrs) = self.limits(ch);
+        // jewellery needs no attributes, and the trade site drops items without any from such a search
+        if matches!(self.item.class.to_lowercase().as_str(), "rings" | "amulets" | "belts" | "quivers" | "jewels") {
+            attrs = [None; 3];
+        }
         let req: serde_json::Map<String, Value> = [("lvl", lvl), ("str", attrs[0]), ("dex", attrs[1]), ("int", attrs[2])]
             .into_iter()
             .filter_map(|(k, v)| v.map(|v| (k.to_string(), json!({ "max": v }))))
@@ -417,6 +421,8 @@ mod tests {
         let p = plan(RING, 10.0);
         assert!(p.by_mods() && p.goals.is_empty());
         assert_eq!(p.gives, [25, 25, 5]);
+        // only the level: with attribute limits the site finds no rings at all
+        assert_eq!(p.base_query(&hero(), "any")["filters"]["req_filters"]["filters"], json!({ "lvl": { "max": 62 } }));
         assert_eq!((p.mods_on(), p.need), (4, 2));
         let q = p.query(&hero(), "any");
         assert_eq!(q["stats"][0]["type"], "count");

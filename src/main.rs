@@ -16,6 +16,7 @@ mod item;
 mod logger;
 mod ocr;
 mod ratelimit;
+mod rating;
 mod ritual;
 mod runes;
 mod settings;
@@ -72,7 +73,7 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
     }
     let img = capture::Image { w: rgba.width(), h: rgba.height(), bgra };
     if kind == "character" {
-        return Ok(format!("{:?}\n{}", character::scan(&img)?, character::report(&img)?));
+        return Ok(format!("{:?}\n{:?}\n{}", character::scan(&img)?, character::scan_panel(&img)?, character::report(&img)?));
     }
     let league = settings::Settings::load().league;
     let eco = economy::Economy::load_cached_any(&league).ok_or("keine gecachten Preise – App einmal normal starten")?;
