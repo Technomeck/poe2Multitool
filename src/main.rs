@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod builds;
 mod capture;
 mod controller;
 mod economy;

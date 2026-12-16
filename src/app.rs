@@ -14,6 +14,8 @@ use crate::updater::{self, UpdateInfo};
 use crate::win::{self, Hwnd};
 use eframe::egui::{self, Align, Color32, Layout, RichText, Sense, Stroke};
 use std::cell::RefCell;
+
+mod build_page;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -43,6 +45,7 @@ enum Page {
     Essences,
     Reveal,
     Instill,
+    Builds,
     Settings,
 }
 
@@ -127,6 +130,7 @@ pub struct App {
     search_runes: String,
     essences: Option<(Result<crate::essences::EssenceScan, String>, win::Rect)>,
     search_essences: String,
+    builds: build_page::BuildPage,
     search_instill: String,
     instill_by_emotion: bool,
     instill_pick: [Option<u8>; 3],
@@ -227,6 +231,7 @@ impl App {
             search_runes: String::new(),
             essences: None,
             search_essences: String::new(),
+            builds: Default::default(),
             search_instill: String::new(),
             instill_by_emotion: false,
             instill_pick: [None; 3],
@@ -558,6 +563,7 @@ impl App {
                     (Page::Runes, "Rune Rewards"),
                     (Page::Essences, "Essences"),
                     (Page::Instill, "Instilling"),
+                    (Page::Builds, "Build-Vergleich"),
                 ];
                 for (p, label) in items {
                     self.nav_button(ui, p, label);
@@ -599,6 +605,7 @@ impl App {
                         page_header(ui, "Instilling", &self.hk(|h| &h.instilling), "Welche Liquid Emotions ergeben welches Notable – inklusive aktueller Kosten.");
                         self.body_instill(ui);
                     }
+                    Page::Builds => self.page_builds(ui),
                     Page::Settings => self.page_settings(ui),
                 });
             });

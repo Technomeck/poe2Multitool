@@ -85,7 +85,9 @@ if ($NoInstall) {
 
 # silent install; replaces an older build of this RC, never the normal app, and starts the RC
 Write-Host "Installiere..." -ForegroundColor Cyan
-$p = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+# WaitForExit, not -Wait: -Wait would also wait for the RC app the installer starts at the end
+$p = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+$p.WaitForExit()
 if ($p.ExitCode -ne 0) { throw "Installation fehlgeschlagen (Exit-Code $($p.ExitCode))" }
 
 Write-Host ""
