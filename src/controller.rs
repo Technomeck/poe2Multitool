@@ -18,7 +18,6 @@ use std::sync::{Arc, Mutex, RwLock};
 pub enum View {
     Dashboard,
     PriceCheck,
-    Upgrade,
     Ritual,
     Reveal,
     Runes,
@@ -32,7 +31,6 @@ impl View {
         match self {
             View::Dashboard => (1100.0, 720.0),
             View::PriceCheck => (470.0, 760.0),
-            View::Upgrade => (470.0, 760.0),
             View::Ritual => (440.0, 620.0),
             View::Reveal => (460.0, 380.0),
             View::Runes => (440.0, 620.0),
@@ -45,7 +43,6 @@ impl View {
         match self {
             View::Dashboard => "Übersicht",
             View::PriceCheck => "Price Check",
-            View::Upgrade => "Upgrade Item",
             View::Ritual => "Ritual Loot",
             View::Reveal => "Reveal Mods",
             View::Runes => "Rune Rewards",
@@ -65,17 +62,6 @@ pub enum Msg {
     SetView(View),
     PriceItem { id: u64, item: Box<Item> },
     PriceFilters { id: u64, filters: Vec<StatFilter> },
-    UpgradeItem { id: u64, item: Box<Item> },
-    UpgradeMods { id: u64, filters: Vec<StatFilter> },
-    /// level/attributes read from the character panel; None = panel not found (only when asked for)
-    CharacterRead(Option<(crate::settings::Character, crate::settings::Panel)>),
-    /// bargain hunt: search number `step` is running
-    DealsStep { req: u64, step: usize },
-    /// listings of one finished search; shown while the next one is still running
-    DealsPart { req: u64, listings: Vec<trade::Listing>, total: u32, strength: i32 },
-    /// number of searches that ran (or were skipped as hopeless), and an error if it had to stop
-    DealsDone { req: u64, done: usize, error: Option<String> },
-    UpgradeDone { req: u64, result: Result<trade::TradeResult, String> },
     Reveal(Result<Vec<RevealHit>, String>),
     RitualProgress(usize, usize),
     /// rune scan + the screen rectangle of the badge strip window
@@ -177,8 +163,8 @@ impl Shared {
         let (wp, hp) = view.size();
         let w = ((wp * s) as i32).min(mon.w);
         let mut h = ((hp * s) as i32).min(mon.h);
-        // price check and upgrade are docked at full game height next to the inventory/stash panel
-        if let (View::PriceCheck | View::Upgrade, Some(g)) = (view, game) {
+        // the price check is docked at full game height next to the inventory/stash panel
+        if let (View::PriceCheck, Some(g)) = (view, game) {
             if g.h > 0 {
                 h = g.h.min(mon.h);
             }
@@ -186,7 +172,7 @@ impl Shared {
         let area = if view == View::Dashboard { mon } else { game.filter(|g| g.w > 0).unwrap_or(mon) };
         let (mut x, mut y) = match view {
             View::Dashboard => (mon.x + (mon.w - w) / 2, mon.y + (mon.h - h) / 2),
-            View::PriceCheck | View::Upgrade => match game.filter(|g| g.h > 0) {
+            View::PriceCheck => match game.filter(|g| g.h > 0) {
                 Some(g) => {
                     // PoE2 side panels (inventory right, stash left) are ~0.614 x game height wide
                     let panel = (g.h as f32 * 0.614) as i32;
@@ -278,12 +264,6 @@ fn handle(sh: &Arc<Shared>, action: Action) {
             }
         }
         Action::PriceCheck => price_check(sh),
-        Action::Upgrade => upgrade_check(sh),
-        Action::CharacterPanel => {
-            if sh.settings.read().unwrap().read_character {
-                read_character(sh, false);
-            }
-        }
         Action::Instilling => toggle(sh, View::Instill),
         Action::RitualLoot => ritual_scan(sh),
         Action::RuneRewards => rune_scan(sh),
@@ -302,45 +282,19 @@ fn toggle(sh: &Shared, v: View) {
     }
 }
 
-/// Copies and parses the item under the cursor; None (silently) if there is none.
-fn copy_item(sh: &Shared) -> Option<Item> {
+fn price_check(sh: &Arc<Shared>) {
     let adv = sh.settings.read().unwrap().advanced_copy;
     let text = win::copy_item_text(adv).or_else(|| if adv { win::copy_item_text(false) } else { None });
     let Some(text) = text else {
-        log::debug!("item copy: nothing copied");
-        return None;
+        log::debug!("price check: nothing copied");
+        return; // silent: cursor was not over an item
     };
     log::debug!("clipboard item text:\n{text}");
-    let it = item::parse(&text);
-    if it.is_none() {
-        log::debug!("item copy: not an item");
-    }
-    it
-}
-
-fn price_check(sh: &Arc<Shared>) {
-    if let Some(it) = copy_item(sh) {
-        start_price_check(sh, it, Some(win::cursor_pos()));
-    }
-}
-
-fn upgrade_check(sh: &Arc<Shared>) {
-    if let Some(it) = copy_item(sh) {
-        start_upgrade(sh, it, Some(win::cursor_pos()));
-    }
-}
-
-/// Shared by the hotkey and the dashboard's "paste item text" test field.
-pub fn start_upgrade(sh: &Arc<Shared>, it: Item, anchor: Option<(i32, i32)>) {
-    let id = sh.next_check_id();
-    sh.send(Msg::UpgradeItem { id, item: Box::new(it.clone()) });
-    if anchor.is_some() {
-        sh.show(View::Upgrade, anchor);
-    }
-    if crate::upgrade::supported(&it) {
-        let sh = sh.clone();
-        std::thread::spawn(move || sh.send(Msg::UpgradeMods { id, filters: trade::build_filters(&it, 1.0) }));
-    }
+    let Some(it) = item::parse(&text) else {
+        log::debug!("price check: not an item");
+        return;
+    };
+    start_price_check(sh, it, Some(win::cursor_pos()));
 }
 
 /// Shared by the hotkey and the dashboard's "paste item text" test field.
@@ -358,45 +312,6 @@ pub fn start_price_check(sh: &Arc<Shared>, it: Item, anchor: Option<(i32, i32)>)
             sh.send(Msg::PriceFilters { id, filters });
         });
     }
-}
-
-/// Reads level and attributes from the open character panel in the background.
-/// `asked`: the user clicked the button, so a failure is reported too.
-pub fn read_character(sh: &Arc<Shared>, asked: bool) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static BUSY: AtomicBool = AtomicBool::new(false);
-    if BUSY.swap(true, Ordering::AcqRel) {
-        return; // key repeat, or C typed in the chat
-    }
-    let sh = sh.clone();
-    std::thread::spawn(move || {
-        let mut found = None;
-        // after C the panel first slides in
-        for wait in if asked { [0, 400] } else { [400, 600] } {
-            std::thread::sleep(std::time::Duration::from_millis(wait));
-            let Some(game) = win::game_window().and_then(win::client_rect).filter(|r| r.w > 0 && r.h > 0) else { break };
-            // the panel fills the left side, nothing else is needed
-            let left = Rect { w: game.w.min(game.h * 2 / 3), ..game };
-            let read = capture::capture(left).and_then(|img| {
-                let Some(c) = crate::character::scan(&img)? else { return Ok(None) };
-                Ok(Some((c, crate::character::scan_panel(&img)?)))
-            });
-            match read {
-                Ok(c) => found = c,
-                Err(e) => log::warn!("character scan: {e}"),
-            }
-            if found.is_some() {
-                break;
-            }
-        }
-        BUSY.store(false, Ordering::Release);
-        if let Some(c) = &found {
-            log::info!("character panel: {c:?}");
-        }
-        if found.is_some() || asked {
-            sh.send(Msg::CharacterRead(found));
-        }
-    });
 }
 
 /// F5: scan the Favours window (F5 again = rescan, Esc closes).

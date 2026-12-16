@@ -6,7 +6,6 @@ Nicht mit Grinding Gear Games verbunden.
 | Feature | Standard-Hotkey | Was passiert |
 |---|---|---|
 | Price Check | `Ctrl+E` | Item unter der Maus wird kopiert; Marktpreis (poe.ninja) bzw. Live-Suche auf der offiziellen Trade-Seite |
-| Upgrade Item | `F7` | Schnäppchen-Finder für alle Ausrüstung: die größte Verbesserung fürs Geld, bewertet nach Gesamtschaden (mit Hauptskill, Skill-Leveln, Krit …) und Überleben (Leben, Resistenzen …). Oder mit eigenen Filtern: sucht ähnliche Items, die mindestens X % besser sind (Regler) und die dein Charakter tragen kann (Level, Str, Dex, Int; werden wie Leben und Resistenzen beim Öffnen des Charakterfensters mit `C` eingelesen) |
 | Ritual Loot | `F5` | Werte der Ritual-Belohnungen (Omens), Hervorhebung ab einstellbarer Schwelle |
 | Reveal Mods | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
 | Rune Rewards | `F6` | Marktwerte aller Runen |

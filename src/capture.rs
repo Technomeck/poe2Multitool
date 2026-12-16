@@ -27,19 +27,6 @@ impl Image {
         Image { w, h, bgra: out }
     }
 
-    /// Both images next to each other (same height).
-    pub fn beside(&self, right: &Image) -> Image {
-        let h = self.h.min(right.h);
-        let mut out = Vec::with_capacity(((self.w + right.w) * h * 4) as usize);
-        for y in 0..h {
-            for i in [self, right] {
-                let start = (y * i.w * 4) as usize;
-                out.extend_from_slice(&i.bgra[start..start + (i.w * 4) as usize]);
-            }
-        }
-        Image { w: self.w + right.w, h, bgra: out }
-    }
-
     /// Nearest-neighbour-free box/bilinear-ish scale (good enough for OCR upscaling + icon hashing).
     pub fn scale(&self, nw: u32, nh: u32) -> Image {
         let mut out = vec![0u8; (nw * nh * 4) as usize];

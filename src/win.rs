@@ -109,11 +109,6 @@ pub fn foreground_is_game_or_own() -> bool {
     res
 }
 
-/// Like `foreground_is_game_or_own`, but not for our own window.
-pub fn foreground_is_game() -> bool {
-    unsafe { GetForegroundWindow() }.0 as isize != own_hwnd().0 && foreground_is_game_or_own()
-}
-
 /// Client area of a window in screen coordinates (physical pixels).
 pub fn client_rect(h: Hwnd) -> Option<Rect> {
     unsafe {
@@ -226,13 +221,6 @@ pub fn hide(h: Hwnd) {
 pub fn minimize(h: Hwnd) {
     unsafe {
         let _ = ShowWindowAsync(h.raw(), SW_MINIMIZE);
-    }
-}
-
-/// Gives our overlay the keyboard (it normally leaves it to the game), e.g. to type a number.
-pub fn focus_own() {
-    unsafe {
-        let _ = SetForegroundWindow(own_hwnd().raw());
     }
 }
 
