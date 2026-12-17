@@ -196,6 +196,17 @@ fn fetch_static() -> Result<StatsCache, String> {
     Ok(StatsCache { map, bases })
 }
 
+/// The trade site's name for an OCR'd item or gem name ("Fragments of the Past" -> "Fragments Of The Past").
+pub fn match_type(name: &str) -> Option<String> {
+    let bases = &static_data().ok()?.bases;
+    let lower = name.trim().to_lowercase();
+    if let Some(b) = bases.iter().find(|b| b.to_lowercase() == lower) {
+        return Some(b.clone());
+    }
+    let best = bases.iter().map(|b| (b, crate::gamedata::similarity(&lower, &b.to_lowercase()))).max_by(|a, b| a.1.total_cmp(&b.1))?;
+    (best.1 >= 0.85).then(|| best.0.clone())
+}
+
 /// For magic items the base is hidden inside the name ("Hale Sapphire Ring of Ice").
 pub fn resolve_base(it: &Item) -> String {
     if it.rarity != Rarity::Magic {

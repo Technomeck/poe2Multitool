@@ -304,6 +304,17 @@ impl App {
                 }
                 Msg::Reveal(r) => self.reveal = Some(r),
                 Msg::Runes(r, rect) => self.runes = Some((r, rect)),
+                Msg::RuneGemPrice { scan, gem, price } => {
+                    if let Some((Ok(s), _)) = self.runes.as_mut().filter(|(r, _)| r.as_ref().is_ok_and(|s| s.id == scan)) {
+                        for row in s.rows.iter_mut().filter(|r| r.gem.as_ref() == Some(&gem)) {
+                            row.value_div = price.as_ref().ok().copied().flatten();
+                            row.gem_price = match &price {
+                                Ok(v) => crate::runes::GemPrice::Done(*v),
+                                Err(e) => crate::runes::GemPrice::Failed(e.clone()),
+                            };
+                        }
+                    }
+                }
                 Msg::Essences(r, rect) => self.essences = Some((r, rect)),
                 Msg::RitualProgress(d, t) => self.ritual_progress = Some((d, t)),
                 Msg::Ritual(r) => {
@@ -590,7 +601,7 @@ impl App {
                         self.body_ritual(ui);
                     }
                     Page::Runes => {
-                        page_header(ui, "Rune Rewards", &self.hk(|h| &h.rune_rewards), "Aktuelle Marktwerte aller Runen, damit du bei Runen-Belohnungen schnell die wertvollste wählst.");
+                        page_header(ui, "Rune Rewards", &self.hk(|h| &h.rune_rewards), "Runeshape-Fenster offen lassen und den Hotkey drücken: neben jeder Belohnung steht ihr Wert, die wertvollste ist golden. Skill- und Support-Gems (z. B. „Skill Level 20: Conductive Runes“) werden auf der Trade-Seite nachgeschlagen, das dauert ein paar Sekunden („…“). Unten alle Runen-Preise.");
                         self.body_runes(ui);
                     }
                     Page::Essences => {
@@ -1842,8 +1853,11 @@ impl App {
                 Stroke::new(if is_best { 2.0_f32 } else { 1.0_f32 }, if is_best { GOLD_BRIGHT } else { BORDER_BRIGHT }),
                 egui::StrokeKind::Inside,
             );
+            let pending = matches!(row.gem_price, crate::runes::GemPrice::Pending);
             let (text, col) = match row.value_div {
                 Some(v) => (crate::economy::format_price(v, ex_per_div), if is_best { GOLD_BRIGHT } else { TEXT }),
+                None if pending => ("…".to_string(), TEXT_DIM),
+                None if matches!(row.gem_price, crate::runes::GemPrice::Done(None)) && row.gem.is_some() => ("–".to_string(), TEXT_DIM),
                 None => ("?".to_string(), TEXT_DIM),
             };
             painter.text(
@@ -1853,9 +1867,23 @@ impl App {
                 egui::FontId::proportional((h * 0.55).clamp(12.0, 17.0)),
                 col,
             );
-            let tip = match &row.item {
-                Some(it) => format!("{}x {} à {}", row.qty, it.name, crate::economy::format_price(it.div, ex_per_div)),
-                None => format!("{}x {} (kein Marktpreis gefunden)", row.qty, row.ocr_name),
+            let tip = match (&row.item, &row.gem) {
+                (Some(it), _) => format!("{}x {} à {}", row.qty, it.name, crate::economy::format_price(it.div, ex_per_div)),
+                (None, Some(g)) => {
+                    let what = if g.support { format!("Support-Gem {}", g.name) } else { format!("Skill-Gem {}, Level {}", g.name, g.level.max(1)) };
+                    match &row.gem_price {
+                        crate::runes::GemPrice::Pending => match crate::ratelimit::waiting_secs() {
+                            Some(s) => format!("{what}\nPreis wird auf der Trade-Seite gesucht – Trade-Limit, noch {s} s"),
+                            None => format!("{what}\nPreis wird auf der Trade-Seite gesucht…"),
+                        },
+                        crate::runes::GemPrice::Done(Some(v)) => {
+                            format!("{what}: {}\nTrade-Seite, Sofortkauf: üblicher Preis unter den günstigsten Angeboten", crate::economy::format_price(*v, ex_per_div))
+                        }
+                        crate::runes::GemPrice::Done(None) => format!("{what}\nGerade keine Sofortkauf-Angebote auf der Trade-Seite"),
+                        crate::runes::GemPrice::Failed(e) => format!("{what}\nKein Preis: {e}"),
+                    }
+                }
+                (None, None) => format!("{} (kein Marktpreis – Menge oder Stufe steht nicht im Fenster)", row.ocr_name),
             };
             ui.interact(r, ui.id().with(("rune", i)), Sense::hover()).on_hover_text(tip);
         }

@@ -1,20 +1,40 @@
 //! Rune Rewards (Verisium "Runeshape Combinations") scanner.
 //!
-//! The panel on the left lists rewards as text ("6x Arcanist's Etcher", "1x Greater Storm Rune").
+//! The panel on the left lists rewards as text ("6x Arcanist's Etcher", "1x Greater Storm Rune"), and on
+//! bigger runestones also skill gems ("Skill Level 20: Conductive Runes", "Support: Concussive Runes").
 //! We OCR the left part of the screen, parse quantity + name, look the name up in the market data
 //! and return one value per row together with the row's screen position, so the overlay can put a
-//! value badge right next to every row.
+//! value badge right next to every row. poe.ninja has no prices for skill gems: those rows are priced
+//! afterwards on the trade site (see `gem_price`).
 
 use crate::capture::Image;
 use crate::economy::{EconomyData, PriceEntry};
 use crate::gamedata::similarity;
 use crate::win::Rect;
 
+/// A skill or support gem as reward.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GemReward {
+    /// name as the trade site knows it
+    pub name: String,
+    pub level: u32,
+    pub support: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum GemPrice {
+    Pending,
+    Done(Option<f64>),
+    Failed(String),
+}
+
 #[derive(Clone, Debug)]
 pub struct RuneRow {
     pub qty: u32,
     pub ocr_name: String,
     pub item: Option<PriceEntry>,
+    pub gem: Option<GemReward>,
+    pub gem_price: GemPrice,
     /// total value of the row in divines (qty * unit price)
     pub value_div: Option<f64>,
     /// vertical centre of the row in screen pixels
@@ -24,6 +44,8 @@ pub struct RuneRow {
 
 #[derive(Clone, Debug)]
 pub struct RuneScan {
+    /// tells the trade-site prices of this scan from those of an older one
+    pub id: u64,
     pub rows: Vec<RuneRow>,
     /// right edge of the reward texts (screen pixels) - badges go right of it
     pub text_right: i32,
@@ -77,12 +99,38 @@ pub fn parse_row(line: &str) -> Option<(u32, String)> {
     None
 }
 
+/// "Skill Level 20: Conductive Runes" -> ("Conductive Runes", 20, false), "Skill: Repulsion" -> level 1,
+/// "Support: Concussive Runes" -> support. Tolerant to OCR noise ("-k skill 20: Eternal March").
+pub fn parse_gem_row(line: &str) -> Option<(String, u32, bool)> {
+    let lower = line.to_lowercase();
+    let (support, after) = if let Some(i) = lower.find("support") {
+        (true, &line[i + "support".len()..])
+    } else {
+        let i = lower.find("skill")?;
+        (false, &line[i + "skill".len()..])
+    };
+    let colon = after.find(':')?;
+    let head = after[..colon].to_lowercase();
+    // only "level" and the level number may stand between "Skill" and the colon
+    let rest = head.replace("level", "");
+    if !rest.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || matches!(c, 'l' | 'i' | '|')) {
+        return None;
+    }
+    let level = rest.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(1);
+    let name = after[colon + 1..].trim().trim_end_matches(['.', ',']).to_string();
+    (name.len() >= 3 && level <= 40).then_some((name, level, support))
+}
+
 fn norm(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect::<String>().to_lowercase()
 }
 
 /// Best market entry for an OCR'd name.
 pub fn match_item<'a>(eco: &'a EconomyData, name: &str) -> Option<&'a PriceEntry> {
+    match_item_min(eco, name, 0.72)
+}
+
+fn match_item_min<'a>(eco: &'a EconomyData, name: &str, min: f32) -> Option<&'a PriceEntry> {
     if let Some(e) = eco.find(name) {
         return Some(e);
     }
@@ -95,7 +143,7 @@ pub fn match_item<'a>(eco: &'a EconomyData, name: &str) -> Option<&'a PriceEntry
             best = Some((e, s));
         }
     }
-    best.filter(|(_, s)| *s >= 0.72).map(|(e, _)| e)
+    best.filter(|(_, s)| *s >= min).map(|(e, _)| e)
 }
 
 /// `img` = capture of the game client area, `origin` = its screen position.
@@ -113,19 +161,56 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<RuneSc
 
     let mut rows = Vec::new();
     let mut text_right = 0f32;
-    for l in &lines {
-        let Some((qty, name)) = parse_row(&l.text) else { continue };
-        let item = match_item(eco, &name).cloned();
-        let value_div = item.as_ref().map(|e| e.div * qty as f64);
+    let mut row = |l: &crate::ocr::OcrLine, qty: u32, name: String, item: Option<PriceEntry>, gem: Option<GemReward>| {
         text_right = text_right.max(l.x + l.w);
-        rows.push(RuneRow {
+        RuneRow {
+            value_div: item.as_ref().map(|e| e.div * qty as f64),
+            gem_price: if gem.is_some() { GemPrice::Pending } else { GemPrice::Done(None) },
             qty,
             ocr_name: name,
             item,
-            value_div,
+            gem,
             y: origin.1 + (l.y + l.h / 2.0) as i32,
             h: l.h as i32,
-        });
+        }
+    };
+    let mut loose = Vec::new();
+    let mut edges = Vec::new();
+    for l in &lines {
+        if parse_row(&l.text).is_some() || parse_gem_row(&l.text).is_some() {
+            edges.push(l.x + l.w);
+        }
+        if let Some((qty, name)) = parse_row(&l.text) {
+            let item = match_item(eco, &name).cloned();
+            rows.push(row(l, qty, name, item, None));
+        } else if let Some((name, level, support)) = parse_gem_row(&l.text) {
+            let known = crate::trade::match_type(&name).unwrap_or(name.clone());
+            let gem = GemReward { name: known, level: if support { 0 } else { level }, support };
+            rows.push(row(l, 1, name, None, Some(gem)));
+        } else {
+            loose.push(l);
+        }
+    }
+    // rewards without a count ("Verisium Pile", "Uncut Skill Gem"): only lines that end where the others end
+    if let Some(edge) = median(edges) {
+        let s = img.h as f32 / 1080.0;
+        let (tol, step) = (12.0 * s, (70.0 * s) as i32);
+        let mut top = rows.iter().map(|r| r.y).min().unwrap_or(0);
+        let mut bottom = rows.iter().map(|r| r.y).max().unwrap_or(0);
+        // top to bottom, so a list of several such rows can grow row by row
+        loose.sort_by(|a, b| a.y.total_cmp(&b.y));
+        for l in loose {
+            let y = origin.1 + (l.y + l.h / 2.0) as i32;
+            let name = l.text.trim().to_string();
+            if (l.x + l.w - edge).abs() > tol || y < top - step || y > bottom + step || name.len() < 4 || !name.chars().next().is_some_and(char::is_alphabetic) {
+                continue;
+            }
+            top = top.min(y);
+            bottom = bottom.max(y);
+            // exact enough to trust, else shown with "?"
+            let item = match_item_min(eco, &name, 0.85).cloned();
+            rows.push(row(l, 1, name, item, None));
+        }
     }
     rows.sort_by_key(|r| r.y);
     if rows.is_empty() {
@@ -135,13 +220,62 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<RuneSc
             "Kein Runeshape-Fenster gefunden – ist es geöffnet?".into()
         });
     }
+    static SCANS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = SCANS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     let debug_lines = lines.iter().map(|l| format!("[{:.0},{:.0} {:.0}x{:.0}] {}", l.x, l.y, l.w, l.h, l.text)).collect();
-    Ok(RuneScan { rows, text_right: origin.0 + text_right as i32, found_title, debug_lines })
+    Ok(RuneScan { id, rows, text_right: origin.0 + text_right as i32, found_title, debug_lines })
+}
+
+fn median(mut v: Vec<f32>) -> Option<f32> {
+    v.sort_by(|a, b| a.total_cmp(b));
+    v.get(v.len() / 2).copied()
+}
+
+/// Trade-site value of a skill gem (median of the cheapest instant-buyout listings), cached for 20 minutes.
+pub fn gem_price(league: &str, gem: &GemReward, eco: &EconomyData) -> Result<Option<f64>, String> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<HashMap<(String, String, u32), (Instant, Option<f64>)>>> = Mutex::new(None);
+    let key = (league.to_string(), gem.name.clone(), gem.level);
+    if let Some((at, v)) = CACHE.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
+        if at.elapsed() < Duration::from_secs(20 * 60) {
+            return Ok(*v);
+        }
+    }
+    let mut misc = serde_json::json!({ "corrupted": { "option": "false" } });
+    if !gem.support {
+        misc["gem_level"] = serde_json::json!({ "min": gem.level, "max": gem.level });
+    }
+    let query = serde_json::json!({
+        "status": { "option": "securable" },
+        "type": gem.name,
+        "stats": [{ "type": "and", "filters": [] }],
+        "filters": { "misc_filters": { "filters": misc } }
+    });
+    // background lookup: keeps a reserve of the trade limit for the user's own price checks
+    let res = crate::trade::search_prio(league, query, Some(eco), crate::ratelimit::Priority::Low)?;
+    CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, (Instant::now(), res.estimate));
+    Ok(res.estimate)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_gem_rows() {
+        // real OCR output of a runestone with gems (Dec 2026)
+        assert_eq!(parse_gem_row("Skill Level 20: Conductive Runes"), Some(("Conductive Runes".into(), 20, false)));
+        assert_eq!(parse_gem_row("skill 20: Eternal March"), Some(("Eternal March".into(), 20, false)));
+        assert_eq!(parse_gem_row("-k skill Level 20: Detonate Living"), Some(("Detonate Living".into(), 20, false)));
+        assert_eq!(parse_gem_row("Skill: Repulsion"), Some(("Repulsion".into(), 1, false)));
+        assert_eq!(parse_gem_row("Support: Concussive Runes"), Some(("Concussive Runes".into(), 1, true)));
+        assert_eq!(parse_gem_row("Uncut Skill Gem"), None);
+        assert_eq!(parse_gem_row("Verisium Pile"), None);
+        assert_eq!(parse_gem_row("@ Svovatricepsss: WTS 4th sekhemas Trial"), None);
+        assert_eq!(parse_gem_row("6x Arcanist's Etcher"), None);
+    }
 
     #[test]
     fn parses_rows() {
@@ -156,3 +290,4 @@ mod tests {
         assert_eq!(parse_row("6x Arcanist's Etcher f"), Some((6, "Arcanist's Etcher".into())));
     }
 }
+

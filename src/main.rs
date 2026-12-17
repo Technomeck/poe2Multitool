@@ -80,7 +80,14 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
             for l in &r.debug_lines {
                 let _ = writeln!(out, "  ocr {l}");
             }
+            if let Some(g) = r.rows.iter().find_map(|r| r.gem.clone()).filter(|_| std::env::var("PRICE_GEM").is_ok()) {
+                let _ = writeln!(out, "trade price of {g:?}: {:?}", runes::gem_price(&league, &g, &eco).map(|v| v.map(|d| eco.format(d))));
+            }
             for row in r.rows {
+                if let Some(g) = &row.gem {
+                    let _ = writeln!(out, "y={:4} gem {:?} level {} support {}", row.y, g.name, g.level, g.support);
+                    continue;
+                }
                 let _ = writeln!(
                     out,
                     "y={:4} h={:2}  {}x '{}' -> {} = {}",

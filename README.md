@@ -8,7 +8,7 @@ Nicht mit Grinding Gear Games verbunden.
 | Price Check | `Ctrl+E` | Item unter der Maus wird kopiert; Marktpreis (poe.ninja) bzw. Live-Suche auf der offiziellen Trade-Seite |
 | Ritual Loot | `F5` | Werte der Ritual-Belohnungen (Omens), Hervorhebung ab einstellbarer Schwelle |
 | Reveal Mods | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
-| Rune Rewards | `F6` | Marktwerte aller Runen |
+| Rune Rewards | `F6` | Wert jeder Belohnung im Runeshape-Fenster, auch Skill- und Support-Gems (Preis von der Trade-Seite) |
 | Essences | `F10` | Im Essence-Tab der Truhe: Marktwert auf der größten Stufe, die du von jeder Essence hast |
 | Instilling | `Ctrl+Shift+CapsLock` | Welche Liquid Emotions ergeben welches Notable, inkl. Kosten |
 | Build-Vergleich | – | Dashboard: deinen poe.ninja-Charakter mit einem anderen vergleichen, fertige Anfrage für Claude kopieren |

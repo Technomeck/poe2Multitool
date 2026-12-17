@@ -66,6 +66,8 @@ pub enum Msg {
     RitualProgress(usize, usize),
     /// rune scan + the screen rectangle of the badge strip window
     Runes(Result<crate::runes::RuneScan, String>, Rect),
+    /// trade-site price of a gem reward of rune scan `scan`
+    RuneGemPrice { scan: u64, gem: crate::runes::GemReward, price: Result<Option<f64>, String> },
     /// essence tab scan + the screen rectangle of the badge window
     Essences(Result<crate::essences::EssenceScan, String>, Rect),
     Ritual(Result<crate::ritual::ScanResult, String>),
@@ -386,8 +388,11 @@ fn rune_scan(sh: &Arc<Shared>) {
             for r in &scan.rows {
                 log::info!("  {}x '{}' -> {:?} = {:?} div", r.qty, r.ocr_name, r.item.as_ref().map(|i| &i.name), r.value_div);
             }
+            let gems = gem_rewards(&scan);
+            let id = scan.id;
             sh.send(Msg::Runes(Ok(scan), rect));
             sh.show_rect(View::Runes, rect);
+            price_gems(sh, id, gems);
         }
         Err(e) => {
             log::info!("rune scan failed: {e}");
@@ -441,6 +446,42 @@ fn essence_scan(sh: &Arc<Shared>) {
             sh.show_placed(View::Essences, None, place);
         }
     }
+}
+
+/// Gem rewards of a scan, each once, highest level first (those are the valuable ones).
+fn gem_rewards(scan: &crate::runes::RuneScan) -> Vec<crate::runes::GemReward> {
+    let mut gems: Vec<crate::runes::GemReward> = Vec::new();
+    for g in scan.rows.iter().filter_map(|r| r.gem.clone()) {
+        if !gems.contains(&g) {
+            gems.push(g);
+        }
+    }
+    gems.sort_by_key(|g| std::cmp::Reverse(g.level));
+    gems
+}
+
+/// Looks the gems up on the trade site one after another; stops when a newer scan started.
+fn price_gems(sh: &Arc<Shared>, scan: u64, gems: Vec<crate::runes::GemReward>) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+    LATEST.store(scan, Ordering::Relaxed);
+    let (Some(eco), false) = (sh.economy.get(), gems.is_empty()) else { return };
+    let league = sh.settings().league;
+    let sh = sh.clone();
+    std::thread::spawn(move || {
+        for gem in gems {
+            if LATEST.load(Ordering::Relaxed) != scan {
+                return;
+            }
+            let price = crate::runes::gem_price(&league, &gem, &eco);
+            log::info!("rune gem {} level {}: {price:?}", gem.name, gem.level);
+            let stop = price.as_ref().is_err_and(|e| e.contains("gesperrt"));
+            sh.send(Msg::RuneGemPrice { scan, gem, price });
+            if stop {
+                return;
+            }
+        }
+    });
 }
 
 /// Narrow transparent window right of the reward texts, spanning all rows.
