@@ -77,8 +77,8 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
     let _ = writeln!(out, "{kind} scan of {path} ({}x{}), league {league}", img.w, img.h);
     match kind {
         "runes" => {
-            let r = runes::scan(&img, (0, 0), &eco)?;
-            let _ = writeln!(out, "title found: {}, text right edge: {}", r.found_title, r.text_right);
+            let r = runes::scan(&img, (0, 0), &league, &eco)?;
+            let _ = writeln!(out, "text right edge: {}", r.text_right);
             for l in &r.debug_lines {
                 let _ = writeln!(out, "  ocr {l}");
             }
@@ -87,7 +87,7 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
             }
             for row in r.rows {
                 if let Some(g) = &row.gem {
-                    let _ = writeln!(out, "y={:4} gem {:?} level {} support {}", row.y, g.name, g.level, g.support);
+                    let _ = writeln!(out, "y={:4} gem {:?} level {} support {} ~{}", row.y, g.name, g.level, g.support, eco.format(row.value_div.unwrap_or(0.0)));
                     continue;
                 }
                 let _ = writeln!(
@@ -98,7 +98,7 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
                     row.qty,
                     row.ocr_name,
                     row.item.as_ref().map_or("-".into(), |i| i.name.clone()),
-                    row.value_div.map_or("-".into(), |v| eco.format(v))
+                    row.value_div.map_or("-".into(), |v| format!("{}{}", if row.rough { "~" } else { "" }, eco.format(v)))
                 );
             }
         }

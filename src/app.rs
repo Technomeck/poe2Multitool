@@ -51,6 +51,82 @@ enum Page {
     Settings,
 }
 
+/// The menu, sorted by the game's mechanics.
+const NAV: &[(&str, &[Page])] = &[
+    ("", &[Page::Overview]),
+    ("HANDEL", &[Page::Price, Page::Economy]),
+    ("EXPEDITION", &[Page::Runes, Page::Expedition]),
+    ("RITUAL", &[Page::Ritual]),
+    ("ABYSS", &[Page::Reveal]),
+    ("DELIRIUM", &[Page::Instill]),
+    ("ESSENCE", &[Page::Essences]),
+    ("CHARAKTER", &[Page::Builds]),
+    ("APP", &[Page::Settings]),
+];
+
+impl Page {
+    fn name(self) -> &'static str {
+        match self {
+            Page::Overview => "Übersicht",
+            Page::Price => View::PriceCheck.title(),
+            Page::Economy => "Marktpreise",
+            Page::Runes => View::Runes.title(),
+            Page::Expedition => View::Expedition.title(),
+            Page::Ritual => View::Ritual.title(),
+            Page::Reveal => View::Reveal.title(),
+            Page::Instill => View::Instill.title(),
+            Page::Essences => View::Essences.title(),
+            Page::Builds => "Build-Vergleich",
+            Page::Settings => "Einstellungen",
+        }
+    }
+
+    /// Item whose icon stands for the page.
+    fn item(self) -> Option<&'static str> {
+        Some(match self {
+            Page::Price => "Exalted Orb",
+            Page::Economy => "Divine Orb",
+            Page::Runes => "Greater Storm Rune",
+            Page::Expedition => "Expedition Logbook",
+            Page::Ritual => "Omen of Light",
+            Page::Reveal => "Ancient Jawbone",
+            Page::Instill => "Concentrated Liquid Isolation",
+            Page::Essences => "Perfect Essence of Flames",
+            Page::Builds => "Uncut Skill Gem (Level 20)",
+            Page::Overview | Page::Settings => return None,
+        })
+    }
+}
+
+/// What the hotkeys do, in the order of the menu: (page, None = the dashboard itself; hint).
+const HOTKEYS: [(Option<Page>, &str); 8] = [
+    (Some(Page::Price), "Maus über ein Item halten"),
+    (Some(Page::Runes), "Expedition: Belohnungen am Runestone bewerten"),
+    (Some(Page::Expedition), "Expedition: Weltkarte, Maus auf „Uncharted Waters“"),
+    (Some(Page::Ritual), "Ritual: Favours-Fenster bewerten"),
+    (Some(Page::Reveal), "Abyss: die drei aufgedeckten Mods bewerten"),
+    (Some(Page::Instill), "Delirium: Liquid Emotions und Notables"),
+    (Some(Page::Essences), "Essence-Tab in der Truhe bewerten"),
+    (None, "Dieses Fenster ein/aus"),
+];
+
+fn hotkey_name(i: usize) -> &'static str {
+    HOTKEYS[i].0.map_or("Dashboard", Page::name)
+}
+
+fn hotkey_slot(h: &mut crate::settings::Hotkeys, i: usize) -> &mut String {
+    match i {
+        0 => &mut h.price_check,
+        1 => &mut h.rune_rewards,
+        2 => &mut h.expedition,
+        3 => &mut h.ritual_loot,
+        4 => &mut h.reveal_mods,
+        5 => &mut h.instilling,
+        6 => &mut h.essences,
+        _ => &mut h.dashboard,
+    }
+}
+
 enum TradeState {
     Idle,
     Loading,
@@ -311,11 +387,16 @@ impl App {
                 Msg::RuneGemPrice { scan, gem, price } => {
                     if let Some((Ok(s), _)) = self.runes.as_mut().filter(|(r, _)| r.as_ref().is_ok_and(|s| s.id == scan)) {
                         for row in s.rows.iter_mut().filter(|r| r.gem.as_ref() == Some(&gem)) {
-                            row.value_div = price.as_ref().ok().copied().flatten();
-                            row.gem_price = match &price {
-                                Ok(v) => crate::runes::GemPrice::Done(*v),
-                                Err(e) => crate::runes::GemPrice::Failed(e.clone()),
-                            };
+                            match &price {
+                                Ok(Some(v)) => {
+                                    row.value_div = Some(*v);
+                                    row.rough = false;
+                                    row.note = "Trade-Seite, Sofortkauf: üblicher Preis unter den günstigsten Angeboten.".into();
+                                }
+                                // keep the estimate
+                                Ok(None) => row.note += " Gerade bietet es niemand zum Sofortkauf an.",
+                                Err(_) => {}
+                            }
                         }
                     }
                 }
@@ -574,25 +655,20 @@ impl App {
             .resizable(false)
             .frame(egui::Frame::new().fill(pal().bg).inner_margin(egui::Margin::symmetric(10, 12)))
             .show_inside(ui, |ui| {
-                let items = [
-                    (Page::Overview, "Übersicht"),
-                    (Page::Price, "Price Checker"),
-                    (Page::Economy, "Economy"),
-                    (Page::Ritual, "Ritual Loot"),
-                    (Page::Reveal, "Reveal Mods"),
-                    (Page::Runes, "Rune Rewards"),
-                    (Page::Essences, "Essences"),
-                    (Page::Expedition, "Expedition Help"),
-                    (Page::Instill, "Instilling"),
-                    (Page::Builds, "Build-Vergleich"),
-                ];
-                for (p, label) in items {
-                    self.nav_button(ui, p, label);
-                }
-                ui.add_space(12.0);
-                ui.separator();
-                ui.add_space(4.0);
-                self.nav_button(ui, Page::Settings, "Einstellungen");
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    for (group, pages) in NAV {
+                        if group.is_empty() {
+                            ui.add_space(4.0);
+                        } else {
+                            ui.add_space(9.0);
+                            ui.label(theme::dim(*group).small().strong());
+                        }
+                        for p in *pages {
+                            self.nav_button(ui, *p);
+                        }
+                    }
+                });
             });
 
         if self.page != Page::Settings && self.hk_record.take().is_some() {
@@ -607,27 +683,27 @@ impl App {
                     Page::Price => self.page_price(ui),
                     Page::Economy => self.page_economy(ui),
                     Page::Ritual => {
-                        page_header(ui, "Ritual Loot", &self.hk(|h| &h.ritual_loot), "Werte der Ritual-Belohnungen (Omens) auf einen Blick. Belohnungen über deiner Schwelle werden hervorgehoben. Für Uniques im Favours-Fenster: Maus drauf und Price-Check-Hotkey drücken.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.ritual_loot), "Werte der Ritual-Belohnungen (Omens) auf einen Blick. Belohnungen über deiner Schwelle werden hervorgehoben. Für Uniques im Favours-Fenster: Maus drauf und Price-Check-Hotkey drücken.");
                         self.body_ritual(ui);
                     }
                     Page::Runes => {
-                        page_header(ui, "Rune Rewards", &self.hk(|h| &h.rune_rewards), "Runeshape-Fenster offen lassen und den Hotkey drücken: neben jeder Belohnung steht ihr Wert, die wertvollste ist golden. Skill- und Support-Gems (z. B. „Skill Level 20: Conductive Runes“) werden auf der Trade-Seite nachgeschlagen, das dauert ein paar Sekunden („…“). Unten alle Runen-Preise.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.rune_rewards), "Runeshape-Fenster offen lassen und den Hotkey drücken: neben jeder Belohnung steht ihr Wert, die wertvollste ist golden. Skill- und Support-Gems (z. B. „Skill Level 20: Conductive Runes“) haben keinen Marktpreis: „~“ heißt geschätzt, einige schlägt die App danach auf der Trade-Seite nach. Unten alle Runen-Preise.");
                         self.body_runes(ui);
                     }
                     Page::Essences => {
-                        page_header(ui, "Essences", &self.hk(|h| &h.essences), "Öffne im Spiel den Essence-Tab deiner Truhe und drücke den Hotkey: Auf der größten Stufe, die du von jeder Essence hast, steht ihr Marktwert pro Stück. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.essences), "Öffne im Spiel den Essence-Tab deiner Truhe und drücke den Hotkey: Auf der größten Stufe, die du von jeder Essence hast, steht ihr Marktwert pro Stück. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
                         self.body_essences(ui);
                     }
                     Page::Expedition => {
-                        page_header(ui, "Expedition Help", &self.hk(|h| &h.expedition), "Weltkarte öffnen, Maus auf einen unerforschten Punkt im Meer („Uncharted Waters“) halten und den Hotkey drücken: Du siehst, was hinter den Island Rumours steckt, ob sich das Logbook lohnt und welche Saga du benutzen oder verkaufen solltest.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.expedition), "Weltkarte öffnen, Maus auf einen unerforschten Punkt im Meer („Uncharted Waters“) halten und den Hotkey drücken: Du siehst, was hinter den Island Rumours steckt, ob sich das Logbook lohnt und welche Saga du benutzen oder verkaufen solltest.");
                         self.body_expedition(ui, true);
                     }
                     Page::Reveal => {
-                        page_header(ui, "Reveal Mods", &self.hk(|h| &h.reveal_mods), "Öffne im Spiel die Auswahl der drei aufgedeckten (desecrated) Modifier und drücke den Hotkey. Die Texte werden per Windows-Texterkennung gelesen und mit Tier angezeigt.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.reveal_mods), "Öffne im Spiel die Auswahl der drei aufgedeckten (desecrated) Modifier und drücke den Hotkey. Die Texte werden per Windows-Texterkennung gelesen und mit Tier angezeigt.");
                         self.body_reveal(ui);
                     }
                     Page::Instill => {
-                        page_header(ui, "Instilling", &self.hk(|h| &h.instilling), "Welche Liquid Emotions ergeben welches Notable – inklusive aktueller Kosten.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.instilling), "Welche Liquid Emotions ergeben welches Notable – inklusive aktueller Kosten.");
                         self.body_instill(ui);
                     }
                     Page::Builds => self.page_builds(ui),
@@ -844,24 +920,36 @@ impl App {
         f(&self.sh.settings.read().unwrap().hotkeys).clone()
     }
 
-    fn nav_button(&mut self, ui: &mut egui::Ui, page: Page, label: &str) {
+    fn nav_button(&mut self, ui: &mut egui::Ui, page: Page) {
         let selected = self.page == page;
-        let text = RichText::new(format!("      {label}")).size(14.5).color(if selected { pal().gold_bright } else { pal().text });
-        let btn = egui::Button::new(text)
+        let color = if selected { pal().gold_bright } else { pal().text };
+        let btn = egui::Button::new("")
             .fill(if selected { pal().raised } else { Color32::TRANSPARENT })
             .stroke(if selected { Stroke::new(1.0_f32, pal().border) } else { Stroke::NONE })
-            .min_size(egui::vec2(ui.available_width(), 32.0));
+            .min_size(egui::vec2(ui.available_width(), 30.0));
         let resp = ui.add(btn);
         let r = resp.rect;
-        let c = egui::pos2(r.left() + 18.0, r.center().y);
         if selected {
             ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(3.0, r.height())), 1.0, pal().gold);
-            diamond(ui.painter(), c, 5.0, pal().gold, pal().gold_bright);
-        } else {
-            diamond(ui.painter(), c, 4.5, Color32::TRANSPARENT, if resp.hovered() { pal().gold } else { pal().border_bright });
         }
+        self.page_icon(ui, page, egui::Rect::from_center_size(egui::pos2(r.left() + 20.0, r.center().y), egui::vec2(22.0, 22.0)), selected || resp.hovered());
+        ui.painter().text(egui::pos2(r.left() + 38.0, r.center().y), egui::Align2::LEFT_CENTER, page.name(), egui::FontId::proportional(14.5), color);
         if resp.clicked() {
             self.page = page;
+        }
+    }
+
+    /// A small picture for the page: an item of its mechanic, or a symbol.
+    fn page_icon(&self, ui: &egui::Ui, page: Page, rect: egui::Rect, active: bool) {
+        let url = page.item().and_then(|name| self.eco().and_then(|e| e.find(name).map(|i| i.icon.clone())));
+        let color = if active { pal().gold } else { pal().border_bright };
+        match url {
+            Some(url) if self.icons.get(ui.ctx(), &url).is_some() => self.icons.paint(ui, &url, rect),
+            _ if page == Page::Settings => {
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "⚙", egui::FontId::proportional(17.0), color);
+            }
+            // overview, or the picture is still loading
+            _ => diamond(ui.painter(), rect.center(), 5.0, if active { pal().gold } else { Color32::TRANSPARENT }, color),
         }
     }
 
@@ -937,20 +1025,15 @@ impl App {
         let s = self.sh.settings();
         theme::card().show(ui, |ui| {
             egui::Grid::new("hk_overview").num_columns(3).spacing([24.0, 8.0]).show(ui, |ui| {
-                let rows = [
-                    ("Price Check", &s.hotkeys.price_check, "Maus über ein Item, Hotkey drücken"),
-                    ("Ritual Loot", &s.hotkeys.ritual_loot, "Ritual-Belohnungen bewerten"),
-                    ("Reveal Mods", &s.hotkeys.reveal_mods, "Aufgedeckte Mods scannen"),
-                    ("Rune Rewards", &s.hotkeys.rune_rewards, "Runen-Werte"),
-                    ("Essences", &s.hotkeys.essences, "Essence-Tab in der Truhe bewerten"),
-                    ("Expedition Help", &s.hotkeys.expedition, "Island Rumours und Sagas bewerten"),
-                    ("Instilling", &s.hotkeys.instilling, "Instilling-Rechner"),
-                    ("Dashboard", &s.hotkeys.dashboard, "Dieses Fenster ein/aus"),
-                ];
-                for (name, key, desc) in rows {
-                    ui.label(RichText::new(name).color(pal().text));
-                    key_badge(ui, key);
-                    ui.label(theme::dim(desc));
+                let mut h = s.hotkeys.clone();
+                for (i, (page, desc)) in HOTKEYS.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), Sense::hover());
+                        self.page_icon(ui, page.unwrap_or(Page::Overview), rect, false);
+                        ui.label(RichText::new(hotkey_name(i)).color(pal().text));
+                    });
+                    key_badge(ui, hotkey_slot(&mut h, i));
+                    ui.label(theme::dim(*desc));
                     ui.end_row();
                 }
             });
@@ -990,7 +1073,7 @@ impl App {
     }
 
     fn page_price(&mut self, ui: &mut egui::Ui) {
-        page_header(ui, "Price Checker", &self.hk(|h| &h.price_check), "Fahre im Spiel mit der Maus über ein Item und drücke den Hotkey. Das Item wird kopiert, Marktpreise kommen von poe.ninja, Rares werden live auf der offiziellen Trade-Seite gesucht.");
+        page_header(ui, self.page.name(), &self.hk(|h| &h.price_check), "Fahre im Spiel mit der Maus über ein Item und drücke den Hotkey. Das Item wird kopiert, Marktpreise kommen von poe.ninja, Rares werden live auf der offiziellen Trade-Seite gesucht.");
         ui.collapsing("Test ohne Spiel: Item-Text einfügen", |ui| {
             ui.add(
                 egui::TextEdit::multiline(&mut self.paste_text)
@@ -1024,7 +1107,7 @@ impl App {
                 ui.label("Overlay-Größe");
                 ui.add(egui::Slider::new(&mut self.draft.overlay_scale, 0.7..=1.6).step_by(0.05).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)));
                 ui.end_row();
-                ui.label("Gold ab").on_hover_text("Ritual Loot und Essences: ab diesem Wert golden hervorheben");
+                ui.label("Gold ab").on_hover_text("Ritual-Belohnungen und Essence-Truhe: ab diesem Wert golden hervorheben");
                 ui.add(egui::DragValue::new(&mut self.draft.ritual_threshold_ex).range(0.0..=100000.0).speed(0.5).suffix(" ex"));
                 ui.end_row();
                 ui.label("Fensterpositionen");
@@ -1091,29 +1174,6 @@ impl App {
 
     /// One row per action: name, current keys, "Ändern" (records the next key press), "×" (off).
     fn hotkey_rows(&mut self, ui: &mut egui::Ui) {
-        const ROWS: [(&str, &str); 8] = [
-            ("Price Check", "Maus über ein Item halten"),
-            ("Ritual Loot", "Favours-Fenster bewerten"),
-            ("Reveal Mods", "Aufgedeckte Mods scannen"),
-            ("Rune Rewards", "Runen-Belohnungen bewerten"),
-            ("Essences", "Essence-Tab in der Truhe bewerten"),
-            ("Expedition Help", "Island Rumours und Sagas bewerten"),
-            ("Instilling", "Instilling-Rechner"),
-            ("Dashboard", "Dieses Fenster ein/aus"),
-        ];
-        fn slot(h: &mut crate::settings::Hotkeys, i: usize) -> &mut String {
-            match i {
-                0 => &mut h.price_check,
-                1 => &mut h.ritual_loot,
-                2 => &mut h.reveal_mods,
-                3 => &mut h.rune_rewards,
-                4 => &mut h.essences,
-                5 => &mut h.expedition,
-                6 => &mut h.instilling,
-                _ => &mut h.dashboard,
-            }
-        }
-
         // fallback: the dashboard has the focus while recording, so egui sees the key if the hook missed it
         if self.hk_record.is_some() {
             let pressed = ui.input(|i| {
@@ -1148,14 +1208,14 @@ impl App {
                 Some(hotkeys::Recorded::Key(hk)) => {
                     self.hk_record = None;
                     let text = hk.display();
-                    let taken = (0..ROWS.len())
+                    let taken = (0..HOTKEYS.len())
                         .filter(|&j| j != row)
-                        .find(|&j| Hotkey::parse(slot(&mut self.draft.hotkeys, j)).is_ok_and(|o| o == hk));
+                        .find(|&j| Hotkey::parse(hotkey_slot(&mut self.draft.hotkeys, j)).is_ok_and(|o| o == hk));
                     self.hk_msg = Some(match (hk.validate(), taken) {
                         (Err(e), _) => (row, format!("{}: {e}", hk.label()), true),
-                        (_, Some(j)) => (row, format!("{} ist schon für {} belegt", hk.label(), ROWS[j].0), true),
+                        (_, Some(j)) => (row, format!("{} ist schon für {} belegt", hk.label(), hotkey_name(j)), true),
                         _ => {
-                            *slot(&mut self.draft.hotkeys, row) = text;
+                            *hotkey_slot(&mut self.draft.hotkeys, row) = text;
                             (row, format!("Gespeichert: {}", hk.label()), false)
                         }
                     });
@@ -1169,16 +1229,16 @@ impl App {
         }
 
         egui::Grid::new("hotkeys").num_columns(4).spacing([14.0, 6.0]).min_row_height(34.0).show(ui, |ui| {
-            for (i, (name, hint)) in ROWS.iter().enumerate() {
+            for (i, (_, hint)) in HOTKEYS.iter().enumerate() {
                 ui.vertical(|ui| {
                     ui.set_min_width(190.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.add(egui::Label::new(RichText::new(*name).color(pal().text)).extend());
+                    ui.add(egui::Label::new(RichText::new(hotkey_name(i)).color(pal().text)).extend());
                     ui.add(egui::Label::new(theme::dim(*hint).small()).extend());
                 });
 
                 let recording = self.hk_record.is_some_and(|(r, _)| r == i);
-                let value = slot(&mut self.draft.hotkeys, i).clone();
+                let value = hotkey_slot(&mut self.draft.hotkeys, i).clone();
                 let (text, color, stroke) = if recording {
                     let (c, s, a) = hotkeys::held_modifiers();
                     let mut t = String::new();
@@ -1228,7 +1288,7 @@ impl App {
                             self.hk_msg = None;
                         }
                         if ui.add_enabled(!value.trim().is_empty(), egui::Button::new("×")).on_hover_text("Hotkey ausschalten").clicked() {
-                            slot(&mut self.draft.hotkeys, i).clear();
+                            hotkey_slot(&mut self.draft.hotkeys, i).clear();
                             self.hk_msg = Some((i, "Ausgeschaltet".into(), false));
                         }
                     }
@@ -1811,7 +1871,7 @@ impl App {
                                 .collect();
                             ui.label(RichText::new(list.join(" · ")).color(pal().text_dim).small()).on_hover_text(format!(
                                 "Dieses Unique gibt es auf {} Basen, die im Favours-Fenster gleich aussehen – daher die Spanne.\n\
-                                 Welche Basis es ist, zeigt der Price Check: Maus aufs Item + {}.",
+                                 Welche Basis es ist, zeigt der Preis-Check: Maus aufs Item + {}.",
                                 vars.len(),
                                 self.sh.settings().hotkeys.price_check
                             ));
@@ -1879,11 +1939,11 @@ impl App {
                 Stroke::new(if is_best { 2.0_f32 } else { 1.0_f32 }, if is_best { pal().gold_bright } else { pal().border_bright }),
                 egui::StrokeKind::Inside,
             );
-            let pending = matches!(row.gem_price, crate::runes::GemPrice::Pending);
             let (text, col) = match row.value_div {
-                Some(v) => (crate::economy::format_price(v, ex_per_div), if is_best { pal().gold_bright } else { pal().text }),
-                None if pending => ("…".to_string(), pal().text_dim),
-                None if matches!(row.gem_price, crate::runes::GemPrice::Done(None)) && row.gem.is_some() => ("–".to_string(), pal().text_dim),
+                Some(v) => {
+                    let about = if row.rough { "~" } else { "" };
+                    (format!("{about}{}", crate::economy::format_price(v, ex_per_div)), if is_best { pal().gold_bright } else { pal().text })
+                }
                 None => ("?".to_string(), pal().text_dim),
             };
             painter.text(
@@ -1895,21 +1955,9 @@ impl App {
             );
             let tip = match (&row.item, &row.gem) {
                 (Some(it), _) => format!("{}x {} à {}", row.qty, it.name, crate::economy::format_price(it.div, ex_per_div)),
-                (None, Some(g)) => {
-                    let what = if g.support { format!("Support-Gem {}", g.name) } else { format!("Skill-Gem {}, Level {}", g.name, g.level.max(1)) };
-                    match &row.gem_price {
-                        crate::runes::GemPrice::Pending => match crate::ratelimit::waiting_secs() {
-                            Some(s) => format!("{what}\nPreis wird auf der Trade-Seite gesucht – Trade-Limit, noch {s} s"),
-                            None => format!("{what}\nPreis wird auf der Trade-Seite gesucht…"),
-                        },
-                        crate::runes::GemPrice::Done(Some(v)) => {
-                            format!("{what}: {}\nTrade-Seite, Sofortkauf: üblicher Preis unter den günstigsten Angeboten", crate::economy::format_price(*v, ex_per_div))
-                        }
-                        crate::runes::GemPrice::Done(None) => format!("{what}\nGerade keine Sofortkauf-Angebote auf der Trade-Seite"),
-                        crate::runes::GemPrice::Failed(e) => format!("{what}\nKein Preis: {e}"),
-                    }
-                }
-                (None, None) => format!("{} (kein Marktpreis – Menge oder Stufe steht nicht im Fenster)", row.ocr_name),
+                (None, Some(g)) if g.support => format!("Support-Gem {}\n{}", g.name, row.note),
+                (None, Some(g)) => format!("Skill-Gem {}, Level {}\n{}", g.name, g.level.max(1), row.note),
+                (None, None) => format!("{}x {}\n{}", row.qty, row.ocr_name, row.note),
             };
             ui.interact(r, ui.id().with(("rune", i)), Sense::hover()).on_hover_text(tip);
         }

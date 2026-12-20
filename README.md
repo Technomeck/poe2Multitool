@@ -5,13 +5,13 @@ Nicht mit Grinding Gear Games verbunden.
 
 | Feature | Standard-Hotkey | Was passiert |
 |---|---|---|
-| Price Check | `Ctrl+E` | Item unter der Maus wird kopiert; Marktpreis (poe.ninja) bzw. Live-Suche auf der offiziellen Trade-Seite |
-| Ritual Loot | `F5` | Werte der Ritual-Belohnungen (Omens), Hervorhebung ab einstellbarer Schwelle |
-| Reveal Mods | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
-| Rune Rewards | `F6` | Wert jeder Belohnung im Runeshape-Fenster, auch Skill- und Support-Gems (Preis von der Trade-Seite) |
-| Essences | `F10` | Im Essence-Tab der Truhe: Marktwert auf der größten Stufe, die du von jeder Essence hast |
-| Expedition Help | `F11` | Weltkarte, Maus auf „Uncharted Waters“: was hinter den Island Rumours steckt, ob sich das Logbook lohnt und welche Saga man benutzt oder verkauft |
-| Instilling | `Ctrl+Shift+CapsLock` | Welche Liquid Emotions ergeben welches Notable, inkl. Kosten |
+| Preis-Check | `Ctrl+E` | Item unter der Maus wird kopiert; Marktpreis (poe.ninja) bzw. Live-Suche auf der offiziellen Trade-Seite |
+| Ritual-Belohnungen | `F5` | Werte der Ritual-Belohnungen (Omens), Hervorhebung ab einstellbarer Schwelle |
+| Verborgene Mods (Abyss) | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
+| Runen-Belohnungen (Expedition) | `F6` | Wert jeder Belohnung im Runeshape-Fenster, auch Skill- und Support-Gems („~“ = geschätzt) |
+| Essence-Truhe | `F10` | Im Essence-Tab der Truhe: Marktwert auf der größten Stufe, die du von jeder Essence hast |
+| Inseln & Sagas (Expedition) | `F11` | Weltkarte, Maus auf „Uncharted Waters“: was hinter den Island Rumours steckt, ob sich das Logbook lohnt und welche Saga man benutzt oder verkauft |
+| Amulett-Instilling (Delirium) | `Ctrl+Shift+CapsLock` | Welche Liquid Emotions ergeben welches Notable, inkl. Kosten |
 | Build-Vergleich | – | Dashboard: deinen poe.ninja-Charakter mit einem anderen vergleichen, fertige Anfrage für Claude kopieren |
 | Dashboard | `Ctrl+Shift+F12` | Hauptfenster ein/aus |
 

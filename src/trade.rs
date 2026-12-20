@@ -412,8 +412,7 @@ pub fn category_for(class: &str) -> Option<(&'static str, &'static str)> {
 
 /// One trade API request under the rate limiter: waits if needed, reads the limit headers.
 fn limited(pool: Pool, prio: Priority, req: impl FnOnce() -> Result<ureq::Response, ureq::Error>) -> Result<Value, String> {
-    // the user's own price check waits a little at most; background lookups are patient
-    let max_wait = if prio == Priority::High { Duration::from_secs(20) } else { Duration::from_secs(180) };
+    let max_wait = Duration::from_secs(20);
     ratelimit::acquire(pool, prio, max_wait)?;
     match req() {
         Ok(r) => {
@@ -438,7 +437,7 @@ fn search_body(league: &str, body: Value, eco: Option<&EconomyData>, prio: Prior
     let total = resp["total"].as_u64().unwrap_or(0) as u32;
     let ids: Vec<String> = resp["result"]
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).take(20).collect())
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).take(10).collect())
         .unwrap_or_default();
 
     let mut listings = Vec::new();

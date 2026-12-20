@@ -44,13 +44,13 @@ impl View {
     pub fn title(self) -> &'static str {
         match self {
             View::Dashboard => "Übersicht",
-            View::PriceCheck => "Price Check",
-            View::Ritual => "Ritual Loot",
-            View::Reveal => "Reveal Mods",
-            View::Runes => "Rune Rewards",
-            View::Essences => "Essences",
-            View::Expedition => "Expedition Help",
-            View::Instill => "Instilling",
+            View::PriceCheck => "Preis-Check",
+            View::Ritual => "Ritual-Belohnungen",
+            View::Reveal => "Verborgene Mods",
+            View::Runes => "Runen-Belohnungen",
+            View::Essences => "Essence-Truhe",
+            View::Expedition => "Inseln & Sagas",
+            View::Instill => "Amulett-Instilling",
         }
     }
 }
@@ -431,7 +431,8 @@ fn reread_runes(sh: &Arc<Shared>, game: Rect) {
     if let Some(r) = win::window_rect(sh.hwnd) {
         img.blank(Rect { x: r.x - game.x, y: r.y - game.y, ..r });
     }
-    let Ok(scan) = crate::runes::scan(&img, (game.x, game.y), &eco) else { return };
+    let league = sh.settings().league;
+    let Ok(scan) = crate::runes::scan(&img, (game.x, game.y), &league, &eco) else { return };
     log::info!("rune list changed: {} rows", scan.rows.len());
     if sh.current() == (View::Runes, true) {
         show_runes(sh, scan, game);
@@ -463,12 +464,12 @@ fn rune_scan(sh: &Arc<Shared>) {
         let game = game.ok_or("Path of Exile 2 wurde nicht gefunden")?;
         let img = capture_game(sh, "runes")?;
         let eco = sh.economy.get().ok_or("Preisdaten werden noch geladen – gleich nochmal F6 drücken")?;
-        let scan = crate::runes::scan(&img, (game.x, game.y), &eco)?;
+        let scan = crate::runes::scan(&img, (game.x, game.y), &sh.settings().league, &eco)?;
         Ok((scan, game, img))
     })();
     match res {
         Ok((scan, game, img)) => {
-            log::info!("rune scan: {} rows, title {}", scan.rows.len(), scan.found_title);
+            log::info!("rune scan: {} rows", scan.rows.len());
             for r in &scan.rows {
                 log::info!("  {}x '{}' -> {:?} = {:?} div", r.qty, r.ocr_name, r.item.as_ref().map(|i| &i.name), r.value_div);
             }
@@ -562,7 +563,7 @@ fn expedition_scan(sh: &Arc<Shared>) {
     sh.show_placed(View::Expedition, None, place);
 }
 
-/// Gem rewards of a scan, each once, highest level first (those are the valuable ones).
+/// Gem rewards of a scan, each once, the ones that can be valuable first: supports, then high levels.
 fn gem_rewards(scan: &crate::runes::RuneScan) -> Vec<crate::runes::GemReward> {
     let mut gems: Vec<crate::runes::GemReward> = Vec::new();
     for g in scan.rows.iter().filter_map(|r| r.gem.clone()) {
@@ -570,7 +571,7 @@ fn gem_rewards(scan: &crate::runes::RuneScan) -> Vec<crate::runes::GemReward> {
             gems.push(g);
         }
     }
-    gems.sort_by_key(|g| std::cmp::Reverse(g.level));
+    gems.sort_by_key(|g| (!g.support, std::cmp::Reverse(g.level)));
     gems
 }
 
@@ -589,7 +590,8 @@ fn price_gems(sh: &Arc<Shared>, scan: u64, gems: Vec<crate::runes::GemReward>) {
             }
             let price = crate::runes::gem_price(&league, &gem, &eco);
             log::info!("rune gem {} level {}: {price:?}", gem.name, gem.level);
-            let stop = price.as_ref().is_err_and(|e| e.contains("gesperrt"));
+            // trade limit (nearly) reached: the estimates stay
+            let stop = price.is_err();
             sh.send(Msg::RuneGemPrice { scan, gem, price });
             if stop {
                 return;
