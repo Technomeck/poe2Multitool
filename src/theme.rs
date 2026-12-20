@@ -2,15 +2,15 @@
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke, Visuals};
 
-pub const BG: Color32 = Color32::from_rgb(14, 12, 10);
-pub const BG_PANEL: Color32 = Color32::from_rgb(22, 19, 15);
+pub const BG: Color32 = Color32::from_rgb(10, 12, 9);
+pub const BG_PANEL: Color32 = Color32::from_rgb(27, 31, 26);
 pub const BG_RAISED: Color32 = Color32::from_rgb(32, 27, 21);
 pub const BG_HOVER: Color32 = Color32::from_rgb(44, 37, 28);
-pub const BORDER: Color32 = Color32::from_rgb(74, 60, 40);
+pub const BORDER: Color32 = Color32::from_rgb(140, 179, 29);
 pub const BORDER_BRIGHT: Color32 = Color32::from_rgb(120, 96, 60);
 pub const GOLD: Color32 = Color32::from_rgb(200, 168, 105);
 pub const GOLD_BRIGHT: Color32 = Color32::from_rgb(238, 206, 140);
-pub const TEXT: Color32 = Color32::from_rgb(208, 200, 184);
+pub const TEXT: Color32 = Color32::from_rgb(45, 63, 14);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(138, 129, 114);
 pub const GOOD: Color32 = Color32::from_rgb(120, 200, 110);
 pub const BAD: Color32 = Color32::from_rgb(220, 90, 70);
