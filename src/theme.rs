@@ -318,6 +318,21 @@ pub fn window_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(0))
 }
 
+/// A slider whose rail stays visible on cards (egui paints the rail in the card's own colour).
+pub fn slider(ui: &mut egui::Ui, slider: egui::Slider) -> egui::Response {
+    ui.scope(|ui| {
+        let v = ui.visuals_mut();
+        v.widgets.inactive.bg_fill = pal().border;
+        v.widgets.hovered.bg_fill = pal().border_bright;
+        v.widgets.active.bg_fill = pal().gold;
+        v.selection.bg_fill = pal().gold.gamma_multiply(0.7);
+        ui.spacing_mut().slider_width = 170.0;
+        ui.spacing_mut().slider_rail_height = 5.0;
+        ui.add(slider.trailing_fill(true))
+    })
+    .inner
+}
+
 pub fn card() -> egui::Frame {
     egui::Frame::new()
         .fill(pal().raised)

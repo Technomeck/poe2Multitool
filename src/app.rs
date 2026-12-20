@@ -52,6 +52,10 @@ enum Page {
 }
 
 /// The menu, sorted by the game's mechanics.
+/// Limits for the menu width (logical pixels).
+const NAV_MIN: f32 = 150.0;
+const NAV_MAX: f32 = 340.0;
+
 const NAV: &[(&str, &[Page])] = &[
     ("", &[Page::Overview]),
     ("HANDEL", &[Page::Price, Page::Economy]),
@@ -218,6 +222,10 @@ pub struct App {
     eco_view: EcoView,
     /// hotkey row currently waiting for a key press, and its start time
     hk_record: Option<(usize, Instant)>,
+    /// Size slider value while it is being dragged (applied on release, so the slider doesn't jump).
+    scale_drag: Option<f32>,
+    /// Menu width while its edge is being dragged (saved on release).
+    nav_drag: Option<f32>,
     /// feedback below the hotkey rows: (row, text, is_error)
     hk_msg: Option<(usize, String, bool)>,
     /// title-bar move / edge resize in progress
@@ -319,6 +327,8 @@ impl App {
             first_frame: true,
             eco_view: EcoView::default(),
             hk_record: None,
+            scale_drag: None,
+            nav_drag: None,
             hk_msg: None,
             win_drag: None,
             game_running: false,
@@ -486,6 +496,7 @@ impl App {
         }
         if (old.overlay_scale - new.overlay_scale).abs() > 0.001 {
             ctx.set_zoom_factor(new.overlay_scale.clamp(0.6, 2.0));
+            self.grow_window(old.overlay_scale, new.overlay_scale);
         }
         if old.colors != new.colors {
             theme::apply_palette(ctx, new.colors);
@@ -493,6 +504,24 @@ impl App {
         if old.league != new.league {
             self.ensure_economy();
         }
+    }
+
+    /// Keeps the main window the same size relative to its content when the size setting changes.
+    fn grow_window(&self, old: f32, new: f32) {
+        let (view, visible) = *self.sh.view.lock().unwrap();
+        if view != View::Dashboard || !visible {
+            return;
+        }
+        let Some(r) = win::window_rect(self.sh.hwnd) else { return };
+        let (mon, _) = win::monitor_at(r.x + r.w / 2, r.y + r.h / 2);
+        let k = new.clamp(0.6, 2.0) / old.clamp(0.6, 2.0);
+        let w = ((r.w as f32 * k) as i32).clamp(400, mon.w);
+        let h = ((r.h as f32 * k) as i32).clamp(300, mon.h);
+        let x = r.x.clamp(mon.x, mon.x + mon.w - w);
+        let y = r.y.clamp(mon.y, mon.y + mon.h - h);
+        let r = crate::win::Rect { x, y, w, h };
+        win::move_resize(self.sh.hwnd, r);
+        self.sh.remember_rect(View::Dashboard, r);
     }
 
     // ------------------------------------------------------------------ chrome
@@ -650,26 +679,31 @@ impl App {
                 });
             });
 
-        egui::SidePanel::left("nav")
-            .exact_width(196.0)
+        let nav_w = self.nav_drag.unwrap_or(self.draft.nav_width).clamp(NAV_MIN, NAV_MAX);
+        let nav = egui::SidePanel::left("nav")
+            .exact_width(nav_w)
             .resizable(false)
             .frame(egui::Frame::new().fill(pal().bg).inner_margin(egui::Margin::symmetric(10, 12)))
             .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
+                    let mut first = true;
                     for (group, pages) in NAV {
                         if group.is_empty() {
                             ui.add_space(4.0);
                         } else {
-                            ui.add_space(9.0);
-                            ui.label(theme::dim(*group).small().strong());
+                            ui.add_space(if first { 2.0 } else { 14.0 });
+                            nav_heading(ui, group);
+                            ui.add_space(3.0);
                         }
+                        first = false;
                         for p in *pages {
                             self.nav_button(ui, *p);
                         }
                     }
                 });
             });
+        self.nav_edge(ui, nav.response.rect);
 
         if self.page != Page::Settings && self.hk_record.take().is_some() {
             hotkeys::cancel_recording();
@@ -939,6 +973,32 @@ impl App {
         }
     }
 
+    /// The menu's right edge: drag it to change the menu width.
+    fn nav_edge(&mut self, ui: &mut egui::Ui, nav: egui::Rect) {
+        let zone = egui::Rect::from_x_y_ranges(nav.right() - 3.0..=nav.right() + 4.0, nav.y_range());
+        let resp = ui.interact(zone, egui::Id::new("nav_edge"), Sense::drag());
+        let active = resp.hovered() || resp.dragged();
+        if active {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        let line = if active { Stroke::new(2.0_f32, pal().gold) } else { Stroke::new(1.0_f32, pal().border) };
+        ui.painter().vline(nav.right(), nav.y_range(), line);
+        if resp.dragged() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                self.nav_drag = Some((p.x - nav.left()).clamp(NAV_MIN, NAV_MAX));
+            }
+        } else if let Some(w) = self.nav_drag.take() {
+            self.draft.nav_width = w.round();
+            let ctx = ui.ctx().clone();
+            self.apply_settings(&ctx);
+        }
+        if resp.double_clicked() {
+            self.draft.nav_width = 196.0;
+            let ctx = ui.ctx().clone();
+            self.apply_settings(&ctx);
+        }
+    }
+
     /// A small picture for the page: an item of its mechanic, or a symbol.
     fn page_icon(&self, ui: &egui::Ui, page: Page, rect: egui::Rect, active: bool) {
         let url = page.item().and_then(|name| self.eco().and_then(|e| e.find(name).map(|i| i.icon.clone())));
@@ -1104,8 +1164,34 @@ impl App {
                 ui.label("Liga");
                 self.league_combo(ui, "league_settings");
                 ui.end_row();
-                ui.label("Overlay-Größe");
-                ui.add(egui::Slider::new(&mut self.draft.overlay_scale, 0.7..=1.6).step_by(0.05).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)));
+                ui.label("Schrift- und Fenstergröße").on_hover_text("Gilt für dieses Fenster und alle Overlays. Wird beim Loslassen übernommen.");
+                ui.horizontal(|ui| {
+                    let mut v = self.scale_drag.unwrap_or(self.draft.overlay_scale);
+                    let r = theme::slider(
+                        ui,
+                        egui::Slider::new(&mut v, 0.7..=1.6)
+                            .step_by(0.05)
+                            .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
+                            .custom_parser(|s| s.trim().trim_end_matches('%').trim().replace(',', ".").parse::<f64>().ok().map(|p| p / 100.0)),
+                    );
+                    if r.dragged() {
+                        self.scale_drag = Some(v);
+                    } else {
+                        self.scale_drag = None;
+                        self.draft.overlay_scale = v;
+                    }
+                    if ui.add_enabled((self.draft.overlay_scale - 1.0).abs() > 0.001, egui::Button::new("100 %").small()).clicked() {
+                        self.draft.overlay_scale = 1.0;
+                    }
+                });
+                ui.end_row();
+                ui.label("Menübreite").on_hover_text("Oder den Rand rechts vom Menü mit der Maus ziehen");
+                ui.horizontal(|ui| {
+                    theme::slider(ui, egui::Slider::new(&mut self.draft.nav_width, NAV_MIN..=NAV_MAX).step_by(2.0).suffix(" px"));
+                    if ui.add_enabled((self.draft.nav_width - 196.0).abs() > 0.5, egui::Button::new("Standard").small()).clicked() {
+                        self.draft.nav_width = 196.0;
+                    }
+                });
                 ui.end_row();
                 ui.label("Gold ab").on_hover_text("Ritual-Belohnungen und Essence-Truhe: ab diesem Wert golden hervorheben");
                 ui.add(egui::DragValue::new(&mut self.draft.ritual_threshold_ex).range(0.0..=100000.0).speed(0.5).suffix(" ex"));
@@ -2613,6 +2699,20 @@ fn emotion_chip(ui: &mut egui::Ui, idx: u8) {
 }
 
 // ---- painted icons (the bundled fonts lack many symbol glyphs) ----
+
+/// Group heading in the menu: gold capitals with a line to the right edge.
+fn nav_heading(ui: &mut egui::Ui, text: &str) {
+    let spaced: String = text.chars().flat_map(|c| [c, '\u{2009}']).collect();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), Sense::hover());
+    let p = ui.painter();
+    let galley = p.layout_no_wrap(spaced.trim_end().to_string(), egui::FontId::proportional(12.5), pal().gold);
+    let y = rect.center().y;
+    p.galley(egui::pos2(rect.left() + 2.0, y - galley.size().y / 2.0), galley.clone(), pal().gold);
+    let x = rect.left() + 2.0 + galley.size().x + 7.0;
+    if x < rect.right() {
+        p.hline(x..=rect.right(), y + 0.5, Stroke::new(1.0_f32, pal().border_bright));
+    }
+}
 
 fn diamond(painter: &egui::Painter, c: egui::Pos2, r: f32, fill: Color32, stroke: Color32) {
     painter.add(egui::Shape::convex_polygon(

@@ -76,6 +76,8 @@ pub struct Settings {
     pub start_minimized: bool,
     /// UI zoom for overlays (1.0 = 100 %).
     pub overlay_scale: f32,
+    /// Width of the menu on the left of the main window (logical pixels).
+    pub nav_width: f32,
     pub colors: crate::theme::Palette,
     /// The user's own colours, kept while a preset is in use.
     pub personal_colors: Option<crate::theme::Palette>,
@@ -95,6 +97,7 @@ impl Default for Settings {
             check_updates: true,
             start_minimized: false,
             overlay_scale: 1.0,
+            nav_width: 196.0,
             colors: Default::default(),
             personal_colors: None,
             debug_captures: false,
