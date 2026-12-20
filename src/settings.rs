@@ -111,10 +111,14 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        std::fs::read_to_string(Self::path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let path = Self::path();
+        match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                log::warn!("settings file {} unreadable ({e}), using defaults", path.display());
+                Self::default()
+            }),
+            Err(_) => Self::default(),
+        }
     }
 
     pub fn save(&self) {
