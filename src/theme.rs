@@ -60,9 +60,120 @@ impl Palette {
         Color32::from_rgb(up(r), up(g), up(b))
     }
 
+    /// Cards with a touch of the price colour (0 = none, 1 = only that): marked rows, pressed buttons.
+    pub fn tint(&self, amount: f32) -> Color32 {
+        let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * amount).round() as u8;
+        let (a, b) = (self.raised, self.gold);
+        Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
+    }
+
     /// Contrast of the normal text on its worst background (WCAG: 1 = invisible, from 4.5 easy to read).
     pub fn text_contrast(&self) -> f32 {
         [self.bg, self.panel, self.raised].iter().map(|b| contrast(self.text, *b)).fold(f32::MAX, f32::min)
+    }
+}
+
+const fn rgb(v: u32) -> Color32 {
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// Ready-made colours. The well-known ones are darker than the originals, so that the fixed colours
+/// (rarities, good/bad) stay readable on them.
+pub const PRESETS: [(&str, Palette); 9] = [
+    ("Klassisch (Gold)", Palette::CLASSIC),
+    (
+        "Mitternacht (Blau)",
+        Palette {
+            text: rgb(0xc8d3f5),
+            text_dim: rgb(0x8f9bc4),
+            gold: rgb(0xe0af68),
+            gold_bright: rgb(0xffd08a),
+            border: rgb(0x3b4470),
+            border_bright: rgb(0x7aa2f7),
+            bg: rgb(0x12131c),
+            panel: rgb(0x191b28),
+            raised: rgb(0x222538),
+        },
+    ),
+    (
+        "Nord (Eisblau)",
+        Palette {
+            text: rgb(0xe5e9f0),
+            text_dim: rgb(0x9faabd),
+            gold: rgb(0xebcb8b),
+            gold_bright: rgb(0xf7e0ae),
+            border: rgb(0x43506a),
+            border_bright: rgb(0x88c0d0),
+            bg: rgb(0x14181f),
+            panel: rgb(0x1c212b),
+            raised: rgb(0x222834),
+        },
+    ),
+    (
+        "Dracula (Violett)",
+        Palette {
+            text: rgb(0xf0f0ec),
+            text_dim: rgb(0xa3a9c9),
+            gold: rgb(0xffb86c),
+            gold_bright: rgb(0xffe08a),
+            border: rgb(0x4d4a72),
+            border_bright: rgb(0xbd93f9),
+            bg: rgb(0x14151d),
+            panel: rgb(0x1d1e2a),
+            raised: rgb(0x252736),
+        },
+    ),
+    (
+        "Gruvbox (Warm)",
+        Palette {
+            text: rgb(0xebdbb2),
+            text_dim: rgb(0xb0a18a),
+            gold: rgb(0xe0a94a),
+            gold_bright: rgb(0xfbd065),
+            border: rgb(0x5a5048),
+            border_bright: rgb(0xb57614),
+            bg: rgb(0x141413),
+            panel: rgb(0x1e1d1b),
+            raised: rgb(0x2a2725),
+        },
+    ),
+    (
+        "Catppuccin (Sanft)",
+        Palette {
+            text: rgb(0xcdd6f4),
+            text_dim: rgb(0x9fa6c2),
+            gold: rgb(0xfab387),
+            gold_bright: rgb(0xf9e2af),
+            border: rgb(0x4a4b66),
+            border_bright: rgb(0xcba6f7),
+            bg: rgb(0x11111b),
+            panel: rgb(0x191926),
+            raised: rgb(0x262637),
+        },
+    ),
+    (
+        "Hoher Kontrast",
+        Palette {
+            text: rgb(0xffffff),
+            text_dim: rgb(0xcfcfcf),
+            gold: rgb(0xffd24d),
+            gold_bright: rgb(0xfff0a8),
+            border: rgb(0x8c8c8c),
+            border_bright: rgb(0xffffff),
+            bg: rgb(0x000000),
+            panel: rgb(0x0a0a0a),
+            raised: rgb(0x171717),
+        },
+    ),
+    ("Grün, helle Schrift", Palette::GREEN_BRIGHT),
+    ("Grün", Palette::GREEN),
+];
+
+/// The personal colours follow changes made while they are in use (and start with the first change).
+/// Choosing or changing a preset leaves them alone.
+pub fn follow_changes(personal: &mut Option<Palette>, before: Palette, after: Palette) {
+    if before != after && personal.map_or(true, |p| p == before) {
+        *personal = Some(after);
     }
 }
 
@@ -148,7 +259,7 @@ pub fn apply_palette(ctx: &egui::Context, palette: Palette) {
     v.faint_bg_color = pal().raised;
     v.code_bg_color = pal().raised;
     v.hyperlink_color = pal().gold_bright;
-    v.selection.bg_fill = Color32::from_rgb(92, 72, 40);
+    v.selection.bg_fill = pal().tint(0.3);
     v.selection.stroke = Stroke::new(1.0_f32, pal().gold_bright);
     v.window_corner_radius = CornerRadius::same(6);
     v.menu_corner_radius = CornerRadius::same(4);
@@ -165,8 +276,8 @@ pub fn apply_palette(ctx: &egui::Context, palette: Palette) {
     w.hovered.weak_bg_fill = pal().hover();
     w.hovered.bg_stroke = Stroke::new(1.0_f32, pal().border_bright);
     w.hovered.fg_stroke = Stroke::new(1.0_f32, pal().gold_bright);
-    w.active.bg_fill = Color32::from_rgb(60, 48, 32);
-    w.active.weak_bg_fill = Color32::from_rgb(60, 48, 32);
+    w.active.bg_fill = pal().tint(0.15);
+    w.active.weak_bg_fill = pal().tint(0.15);
     w.active.bg_stroke = Stroke::new(1.0_f32, pal().gold);
     w.active.fg_stroke = Stroke::new(1.0_f32, pal().gold_bright);
     w.open = w.active;
@@ -243,7 +354,48 @@ mod tests {
 
     #[test]
     fn readable_presets() {
-        assert!(Palette::GREEN.text_contrast() < 3.0);
-        assert!(Palette::GREEN_BRIGHT.text_contrast() > 4.5 && Palette::CLASSIC.text_contrast() > 4.5);
+        let mut bad = Vec::new();
+        for (name, p) in PRESETS.iter().filter(|(_, p)| *p != Palette::GREEN) {
+            for (what, color, min) in [
+                ("text", p.text, 7.0),
+                ("text_dim", p.text_dim, 4.3),
+                ("gold", p.gold, 4.5),
+                ("gold_bright", p.gold_bright, 7.0),
+                ("GOOD", GOOD, 4.5),
+                ("BAD", BAD, 3.8),
+                ("MAGIC", MAGIC, 4.5),
+                ("RARE", RARE, 4.5),
+                ("UNIQUE", UNIQUE, 3.0),
+                ("GEM", GEM, 4.5),
+            ] {
+                let c = [p.bg, p.panel, p.raised].iter().map(|b| contrast(color, *b)).fold(f32::MAX, f32::min);
+                if c < min {
+                    bad.push(format!("{name} {what} {c:.1} < {min}"));
+                }
+            }
+            // text on marked rows and pressed buttons
+            for (what, c) in [("marked", contrast(p.gold_bright, p.tint(0.15))), ("selected", contrast(p.text, p.tint(0.3)))] {
+                if c < 4.5 {
+                    bad.push(format!("{name} {what} {c:.1}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    #[test]
+    fn personal_colours_are_kept() {
+        let (a, b) = (PRESETS[0].1, PRESETS[1].1);
+        let mine = Palette { text: BAD, ..a };
+        let mut personal = None;
+        // the first own change starts them, later ones are followed
+        follow_changes(&mut personal, a, mine);
+        assert_eq!(personal, Some(mine));
+        let mine2 = Palette { gold: GOOD, ..mine };
+        follow_changes(&mut personal, mine, mine2);
+        assert_eq!(personal, Some(mine2));
+        // trying and changing a preset doesn't touch them
+        follow_changes(&mut personal, b, Palette { text: BAD, ..b });
+        assert_eq!(personal, Some(mine2));
     }
 }

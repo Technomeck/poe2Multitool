@@ -77,6 +77,8 @@ pub struct Settings {
     /// UI zoom for overlays (1.0 = 100 %).
     pub overlay_scale: f32,
     pub colors: crate::theme::Palette,
+    /// The user's own colours, kept while a preset is in use.
+    pub personal_colors: Option<crate::theme::Palette>,
     /// Save screenshots of scans to %APPDATA%\PoE2MultiTool\debug (for calibration).
     pub debug_captures: bool,
 }
@@ -94,6 +96,7 @@ impl Default for Settings {
             start_minimized: false,
             overlay_scale: 1.0,
             colors: Default::default(),
+            personal_colors: None,
             debug_captures: false,
         }
     }

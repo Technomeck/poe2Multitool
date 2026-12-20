@@ -1048,7 +1048,7 @@ impl App {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Farben").color(pal().gold));
-            color_rows(ui, &mut self.draft.colors);
+            color_rows(ui, &mut self.draft.colors, &mut self.draft.personal_colors);
         });
         ui.add_space(10.0);
 
@@ -1766,7 +1766,7 @@ impl App {
         let league = self.sh.settings().league;
         let omen = best.category == "Ritual";
         let frame = egui::Frame::new()
-            .fill(if hot { Color32::from_rgb(52, 42, 22) } else { pal().raised })
+            .fill(if hot { pal().tint(0.15) } else { pal().raised })
             .stroke(Stroke::new(1.0_f32, if hot { pal().gold } else { pal().border }))
             .corner_radius(6)
             .inner_margin(egui::Margin::same(8));
@@ -2008,7 +2008,7 @@ impl App {
                 for e in &rows[range] {
                     let hot = threshold_ex.is_some_and(|t| eco.to_ex(e.div) >= t as f64);
                     let frame = egui::Frame::new()
-                        .fill(if hot { Color32::from_rgb(52, 42, 22) } else { Color32::TRANSPARENT })
+                        .fill(if hot { pal().tint(0.15) } else { Color32::TRANSPARENT })
                         .corner_radius(4)
                         .inner_margin(egui::Margin::symmetric(4, 1));
                     frame.show(ui, |ui| {
@@ -2181,7 +2181,7 @@ impl App {
                     ui.label("Möchtest du jetzt updaten?");
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(RichText::new("  Ja  ").strong()).fill(Color32::from_rgb(92, 72, 40))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("  Ja  ").strong()).fill(pal().tint(0.3))).clicked() {
                             start = Some(info.clone());
                         }
                         if ui.button("  Nein  ").clicked() {
@@ -2452,18 +2452,35 @@ fn quit() {
 }
 
 /// Colour settings: ready-made sets and one picker per colour.
-fn color_rows(ui: &mut egui::Ui, p: &mut Palette) {
+fn color_rows(ui: &mut egui::Ui, p: &mut Palette, personal: &mut Option<Palette>) {
+    let is_preset = |p: &Palette| theme::PRESETS.iter().any(|(_, q)| q == p);
+    // own colours from before there was a place for them
+    if personal.is_none() && !is_preset(p) {
+        *personal = Some(*p);
+    }
+    // every button shows its own colours
+    let button = |ui: &mut egui::Ui, name: &str, q: &Palette, active: bool| {
+        let stroke = if active { Stroke::new(2.0_f32, q.gold_bright) } else { Stroke::new(1.0_f32, q.border) };
+        let name = if active { format!("✔ {name}") } else { name.to_string() };
+        ui.add(egui::Button::new(RichText::new(name).color(q.gold_bright)).fill(q.raised).stroke(stroke)).clicked()
+    };
     ui.horizontal_wrapped(|ui| {
-        ui.label(theme::dim("Fertige Farben:"));
-        for (name, preset) in [("Grün", Palette::GREEN), ("Grün, helle Schrift", Palette::GREEN_BRIGHT), ("Klassisch (Gold)", Palette::CLASSIC)] {
-            // not in the palette's own text colour: it may be the unreadable one
-            let text = RichText::new(name).color(if *p == preset { pal().gold_bright } else { pal().gold });
-            if ui.button(text).clicked() {
-                *p = preset;
+        let q = personal.unwrap_or(*p);
+        if button(ui, "Persönlich", &q, *personal == Some(*p)) {
+            *personal = Some(q);
+            *p = q;
+        }
+        ui.label(theme::dim("Deine eigenen Farben. Sie bleiben gespeichert, auch wenn du ein anderes Farbset wählst.").small());
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (name, preset) in &theme::PRESETS {
+            if button(ui, name, preset, p == preset && *personal != Some(*p)) {
+                *p = *preset;
             }
         }
     });
     ui.add_space(4.0);
+    let before = *p;
     egui::Grid::new("colors").num_columns(6).spacing([12.0, 8.0]).show(ui, |ui| {
         let rows = [
             [("Schrift", &mut p.text), ("Nebentext", &mut p.text_dim), ("Überschriften, Preise", &mut p.gold)],
@@ -2474,13 +2491,26 @@ fn color_rows(ui: &mut egui::Ui, p: &mut Palette) {
             for (name, color) in row {
                 // the frame keeps dark colours visible on the dark card
                 egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().text_dim)).corner_radius(4).inner_margin(1).show(ui, |ui| {
-                    egui::color_picker::color_edit_button_srgba(ui, color, egui::color_picker::Alpha::Opaque);
+                    // take over only what the user changed, not the picker's rounding
+                    let mut c = *color;
+                    if egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::Opaque).changed() {
+                        *color = c;
+                    }
                 });
                 ui.label(theme::dim(name));
             }
             ui.end_row();
         }
     });
+    theme::follow_changes(personal, before, *p);
+    if *personal != Some(*p) && !is_preset(p) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(theme::dim("Geändertes Farbset, noch nicht in „Persönlich“."));
+            if ui.button(RichText::new("Als „Persönlich“ speichern").color(pal().gold_bright)).clicked() {
+                *personal = Some(*p);
+            }
+        });
+    }
     if p.text_contrast() < 3.0 {
         ui.label(RichText::new("Die Schrift hebt sich kaum vom Hintergrund ab. Wähle eine hellere Schrift oder einen anderen Hintergrund.").color(BAD));
     }
