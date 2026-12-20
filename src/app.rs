@@ -686,15 +686,14 @@ impl App {
             .frame(egui::Frame::new().fill(pal().bg).inner_margin(egui::Margin::symmetric(10, 12)))
             .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.spacing_mut().item_spacing.y = 1.0;
                     let mut first = true;
                     for (group, pages) in NAV {
                         if group.is_empty() {
-                            ui.add_space(4.0);
+                            ui.add_space(2.0);
                         } else {
-                            ui.add_space(if first { 2.0 } else { 14.0 });
+                            ui.add_space(if first { 0.0 } else { 7.0 });
                             nav_heading(ui, group);
-                            ui.add_space(3.0);
                         }
                         first = false;
                         for p in *pages {
@@ -960,14 +959,14 @@ impl App {
         let btn = egui::Button::new("")
             .fill(if selected { pal().raised } else { Color32::TRANSPARENT })
             .stroke(if selected { Stroke::new(1.0_f32, pal().border) } else { Stroke::NONE })
-            .min_size(egui::vec2(ui.available_width(), 30.0));
+            .min_size(egui::vec2(ui.available_width(), 25.0));
         let resp = ui.add(btn);
         let r = resp.rect;
         if selected {
             ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(3.0, r.height())), 1.0, pal().gold);
         }
-        self.page_icon(ui, page, egui::Rect::from_center_size(egui::pos2(r.left() + 20.0, r.center().y), egui::vec2(22.0, 22.0)), selected || resp.hovered());
-        ui.painter().text(egui::pos2(r.left() + 38.0, r.center().y), egui::Align2::LEFT_CENTER, page.name(), egui::FontId::proportional(14.5), color);
+        self.page_icon(ui, page, egui::Rect::from_center_size(egui::pos2(r.left() + 18.0, r.center().y), egui::vec2(19.0, 19.0)), selected || resp.hovered());
+        ui.painter().text(egui::pos2(r.left() + 34.0, r.center().y), egui::Align2::LEFT_CENTER, page.name(), egui::FontId::proportional(14.0), color);
         if resp.clicked() {
             self.page = page;
         }
@@ -1182,14 +1181,6 @@ impl App {
                     }
                     if ui.add_enabled((self.draft.overlay_scale - 1.0).abs() > 0.001, egui::Button::new("100 %").small()).clicked() {
                         self.draft.overlay_scale = 1.0;
-                    }
-                });
-                ui.end_row();
-                ui.label("Menübreite").on_hover_text("Oder den Rand rechts vom Menü mit der Maus ziehen");
-                ui.horizontal(|ui| {
-                    theme::slider(ui, egui::Slider::new(&mut self.draft.nav_width, NAV_MIN..=NAV_MAX).step_by(2.0).suffix(" px"));
-                    if ui.add_enabled((self.draft.nav_width - 196.0).abs() > 0.5, egui::Button::new("Standard").small()).clicked() {
-                        self.draft.nav_width = 196.0;
                     }
                 });
                 ui.end_row();
@@ -2700,18 +2691,13 @@ fn emotion_chip(ui: &mut egui::Ui, idx: u8) {
 
 // ---- painted icons (the bundled fonts lack many symbol glyphs) ----
 
-/// Group heading in the menu: gold capitals with a line to the right edge.
+/// Group heading in the menu: spaced gold capitals.
 fn nav_heading(ui: &mut egui::Ui, text: &str) {
     let spaced: String = text.chars().flat_map(|c| [c, '\u{2009}']).collect();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 16.0), Sense::hover());
     let p = ui.painter();
-    let galley = p.layout_no_wrap(spaced.trim_end().to_string(), egui::FontId::proportional(12.5), pal().gold);
-    let y = rect.center().y;
-    p.galley(egui::pos2(rect.left() + 2.0, y - galley.size().y / 2.0), galley.clone(), pal().gold);
-    let x = rect.left() + 2.0 + galley.size().x + 7.0;
-    if x < rect.right() {
-        p.hline(x..=rect.right(), y + 0.5, Stroke::new(1.0_f32, pal().border_bright));
-    }
+    let galley = p.layout_no_wrap(spaced.trim_end().to_string(), egui::FontId::proportional(12.0), pal().gold);
+    p.galley(egui::pos2(rect.left() + 3.0, rect.bottom() - galley.size().y), galley, pal().gold);
 }
 
 fn diamond(painter: &egui::Painter, c: egui::Pos2, r: f32, fill: Color32, stroke: Color32) {
