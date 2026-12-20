@@ -14,6 +14,7 @@ mod icon;
 mod icons;
 mod item;
 mod logger;
+mod maptracker;
 mod ocr;
 mod ratelimit;
 mod ritual;

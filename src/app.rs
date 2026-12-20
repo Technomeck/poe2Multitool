@@ -17,6 +17,7 @@ use std::cell::RefCell;
 
 mod build_page;
 mod expedition_page;
+mod maps_page;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -48,6 +49,7 @@ enum Page {
     Reveal,
     Instill,
     Builds,
+    Maps,
     Settings,
 }
 
@@ -64,7 +66,7 @@ const NAV: &[(&str, &[Page])] = &[
     ("ABYSS", &[Page::Reveal]),
     ("DELIRIUM", &[Page::Instill]),
     ("ESSENCE", &[Page::Essences]),
-    ("CHARAKTER", &[Page::Builds]),
+    ("SPIELER", &[Page::Builds, Page::Maps]),
     ("APP", &[Page::Settings]),
 ];
 
@@ -81,6 +83,7 @@ impl Page {
             Page::Instill => View::Instill.title(),
             Page::Essences => View::Essences.title(),
             Page::Builds => "Build-Vergleich",
+            Page::Maps => "Map-Tracker",
             Page::Settings => "Einstellungen",
         }
     }
@@ -97,7 +100,7 @@ impl Page {
             Page::Instill => "Concentrated Liquid Isolation",
             Page::Essences => "Perfect Essence of Flames",
             Page::Builds => "Uncut Skill Gem (Level 20)",
-            Page::Overview | Page::Settings => return None,
+            Page::Overview | Page::Maps | Page::Settings => return None,
         })
     }
 }
@@ -214,6 +217,9 @@ pub struct App {
     search_essences: String,
     expedition: Option<Result<crate::expedition::Scan, String>>,
     builds: build_page::BuildPage,
+    maps: crate::maptracker::Tracker,
+    /// days shown by the map tracker
+    map_range: i64,
     search_instill: String,
     instill_by_emotion: bool,
     instill_pick: [Option<u8>; 3],
@@ -320,6 +326,8 @@ impl App {
             search_essences: String::new(),
             expedition: None,
             builds: Default::default(),
+            maps: Default::default(),
+            map_range: 30,
             search_instill: String::new(),
             instill_by_emotion: false,
             instill_pick: [None; 3],
@@ -740,6 +748,7 @@ impl App {
                         self.body_instill(ui);
                     }
                     Page::Builds => self.page_builds(ui),
+                    Page::Maps => self.page_maps(ui),
                     Page::Settings => self.page_settings(ui),
                 });
             });
@@ -1004,6 +1013,7 @@ impl App {
         let color = if active { pal().gold } else { pal().border_bright };
         match url {
             Some(url) if self.icons.get(ui.ctx(), &url).is_some() => self.icons.paint(ui, &url, rect),
+            _ if page == Page::Maps => clock_icon(ui.painter(), rect, color),
             _ if page == Page::Settings => {
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "⚙", egui::FontId::proportional(17.0), color);
             }
@@ -2690,6 +2700,17 @@ fn emotion_chip(ui: &mut egui::Ui, idx: u8) {
 }
 
 // ---- painted icons (the bundled fonts lack many symbol glyphs) ----
+
+/// A small clock (map tracker).
+fn clock_icon(p: &egui::Painter, rect: egui::Rect, color: Color32) {
+    let c = rect.center();
+    let r = rect.width() * 0.36;
+    let st = Stroke::new(1.6_f32, color);
+    p.circle_stroke(c, r, st);
+    p.line_segment([c, c + egui::vec2(0.0, -r * 0.7)], st);
+    p.line_segment([c, c + egui::vec2(r * 0.5, r * 0.15)], st);
+    p.line_segment([c + egui::vec2(-r * 0.35, -r - 2.5), c + egui::vec2(r * 0.35, -r - 2.5)], st);
+}
 
 /// Group heading in the menu: spaced gold capitals.
 fn nav_heading(ui: &mut egui::Ui, text: &str) {

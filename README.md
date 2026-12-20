@@ -10,6 +10,7 @@ Nicht mit Grinding Gear Games verbunden.
 | Verborgene Mods (Abyss) | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
 | Runen-Belohnungen (Expedition) | `F6` | Wert jeder Belohnung im Runeshape-Fenster, auch Skill- und Support-Gems („~“ = geschätzt) |
 | Essence-Truhe | `F10` | Im Essence-Tab der Truhe: Marktwert auf der größten Stufe, die du von jeder Essence hast |
+| Map-Tracker | – | Spielzeit, Maps pro Tag und Zeit pro Map aus der Logdatei des Spiels, mit Graphen |
 | Inseln & Sagas (Expedition) | `F11` | Weltkarte, Maus auf „Uncharted Waters“: was hinter den Island Rumours steckt, ob sich das Logbook lohnt und welche Saga man benutzt oder verkauft |
 | Amulett-Instilling (Delirium) | `Ctrl+Shift+CapsLock` | Welche Liquid Emotions ergeben welches Notable, inkl. Kosten |
 | Build-Vergleich | – | Dashboard: deinen poe.ninja-Charakter mit einem anderen vergleichen, fertige Anfrage für Claude kopieren |

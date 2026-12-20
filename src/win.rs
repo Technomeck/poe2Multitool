@@ -395,3 +395,26 @@ pub fn spawn_activation_listener(on_signal: impl Fn() + Send + 'static) {
         })
         .ok();
 }
+
+/// Full path of the program that owns the window (e.g. the game's exe).
+pub fn process_path(h: Hwnd) -> Option<String> {
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h.raw(), Some(&mut pid));
+        if pid == 0 {
+            return None;
+        }
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(proc);
+        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+/// Local time now as (year, month, day, hour, minute, second).
+pub fn local_time() -> (i64, i64, i64, i64, i64, i64) {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    (t.wYear as i64, t.wMonth as i64, t.wDay as i64, t.wHour as i64, t.wMinute as i64, t.wSecond as i64)
+}
