@@ -172,6 +172,10 @@ pub fn set_click_through(h: Hwnd, on: bool) {
         if new_ex != ex {
             SetWindowLongPtrW(h.raw(), GWL_EXSTYLE, new_ex);
         }
+        if on {
+            // a layered window can stay invisible until its opacity is set
+            let _ = SetLayeredWindowAttributes(h.raw(), COLORREF(0), 255, LWA_ALPHA);
+        }
     }
 }
 

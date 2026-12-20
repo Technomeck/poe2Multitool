@@ -76,6 +76,7 @@ pub struct Settings {
     pub start_minimized: bool,
     /// UI zoom for overlays (1.0 = 100 %).
     pub overlay_scale: f32,
+    pub colors: crate::theme::Palette,
     /// Save screenshots of scans to %APPDATA%\PoE2MultiTool\debug (for calibration).
     pub debug_captures: bool,
 }
@@ -92,6 +93,7 @@ impl Default for Settings {
             check_updates: true,
             start_minimized: false,
             overlay_scale: 1.0,
+            colors: Default::default(),
             debug_captures: false,
         }
     }

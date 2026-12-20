@@ -69,7 +69,7 @@ impl App {
             ui.set_width(ui.available_width());
             let mut changed = false;
             for (label, code, slot) in [("Dein Charakter", &mut p.codes.mine, &mut p.mine), ("Vergleichs-Build", &mut p.codes.theirs, &mut p.theirs)] {
-                ui.label(RichText::new(label).color(GOLD));
+                ui.label(RichText::new(label).color(pal().gold));
                 changed |= ui
                     .add(egui::TextEdit::singleline(code).hint_text("Path-of-Building-Code von poe.ninja einfügen (Ctrl+V)").desired_width(f32::INFINITY))
                     .changed();
@@ -132,12 +132,12 @@ impl App {
         let p = &mut self.builds;
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Claude fragen").color(GOLD));
+            ui.label(RichText::new("Claude fragen").color(pal().gold));
             ui.label(theme::dim("Eigene Frage (optional). Leer lassen: Claude fragt dich zuerst, ob du mehr Schaden, mehr Überleben, schnelleres Mapping … willst.").small());
             ui.add(egui::TextEdit::multiline(&mut p.question).hint_text("z. B. Warum sterbe ich ständig an Bossen?").desired_rows(2).desired_width(f32::INFINITY));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button(RichText::new("📋 Anfrage kopieren").color(GOLD_BRIGHT)).clicked() {
+                if ui.button(RichText::new("📋 Anfrage kopieren").color(pal().gold_bright)).clicked() {
                     ui.ctx().copy_text(builds::claude_request(mine, theirs, tree, &p.question));
                     p.copied = Some(Instant::now());
                 }
@@ -158,15 +158,15 @@ impl App {
 
 fn header(ui: &mut egui::Ui, mine: &Build, theirs: &Build) {
     ui.label("");
-    ui.label(RichText::new(format!("Du ({})", mine.title())).color(GOLD).strong());
-    ui.label(RichText::new(format!("Vergleich ({})", theirs.title())).color(GOLD).strong());
+    ui.label(RichText::new(format!("Du ({})", mine.title())).color(pal().gold).strong());
+    ui.label(RichText::new(format!("Vergleich ({})", theirs.title())).color(pal().gold).strong());
     ui.end_row();
 }
 
 fn stats_card(ui: &mut egui::Ui, mine: &Build, theirs: &Build) {
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new("Werte").color(GOLD));
+        ui.label(RichText::new("Werte").color(pal().gold));
         ui.label(theme::dim("Rot = deutlich schlechter (unter halb so viel, Resistenz unter 50 %), orange = schlechter. Berechnet von Path of Building, nur ungefähr.").small());
         ui.add_space(4.0);
         egui::Grid::new("build_stats").num_columns(3).striped(true).spacing([24.0, 4.0]).show(ui, |ui| {
@@ -177,12 +177,12 @@ fn stats_card(ui: &mut egui::Ui, mine: &Build, theirs: &Build) {
                     continue;
                 }
                 let color = match (m, t) {
-                    (Some(m), Some(t)) => [TEXT, WORSE, BAD][builds::badness(key, m, t) as usize],
-                    _ => TEXT,
+                    (Some(m), Some(t)) => [pal().text, WORSE, BAD][builds::badness(key, m, t) as usize],
+                    _ => pal().text,
                 };
                 ui.label(*label);
                 ui.label(RichText::new(m.map_or("–".into(), |v| builds::fmt_stat(v, unit))).color(color));
-                ui.label(RichText::new(t.map_or("–".into(), |v| builds::fmt_stat(v, unit))).color(TEXT_DIM));
+                ui.label(RichText::new(t.map_or("–".into(), |v| builds::fmt_stat(v, unit))).color(pal().text_dim));
                 ui.end_row();
             }
         });
@@ -192,7 +192,7 @@ fn stats_card(ui: &mut egui::Ui, mine: &Build, theirs: &Build) {
 fn skills_card(ui: &mut egui::Ui, mine: &Build, theirs: &Build) {
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new("Skills und Supports des Vergleichs-Builds").color(GOLD));
+        ui.label(RichText::new("Skills und Supports des Vergleichs-Builds").color(pal().gold));
         ui.add_space(4.0);
         for d in builds::skill_diffs(mine, theirs) {
             ui.horizontal_wrapped(|ui| {
@@ -221,14 +221,14 @@ fn rarity_color(r: &str) -> Color32 {
         "UNIQUE" | "RELIC" => UNIQUE,
         "RARE" => RARE,
         "MAGIC" => MAGIC,
-        _ => TEXT,
+        _ => pal().text,
     }
 }
 
 fn gear_card(ui: &mut egui::Ui, mine: &Build, theirs: &Build) {
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new("Ausrüstung").color(GOLD));
+        ui.label(RichText::new("Ausrüstung").color(pal().gold));
         ui.label(theme::dim("Maus über ein Item: seine Mods.").small());
         ui.add_space(4.0);
         let mut slots: Vec<&str> = mine.items.iter().chain(&theirs.items).map(|i| i.slot.as_str()).collect();
@@ -259,7 +259,7 @@ fn gear_card(ui: &mut egui::Ui, mine: &Build, theirs: &Build) {
 fn passives_card(ui: &mut egui::Ui, mine: &Build, theirs: &Build, tree: Option<&HashMap<u32, Passive>>, error: Option<&str>) {
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(format!("Passivbaum (du {} Punkte, Vergleich {})", mine.nodes.len(), theirs.nodes.len())).color(GOLD));
+        ui.label(RichText::new(format!("Passivbaum (du {} Punkte, Vergleich {})", mine.nodes.len(), theirs.nodes.len())).color(pal().gold));
         let Some(tree) = tree else {
             match error {
                 Some(e) => ui.label(theme::dim(format!("Namen der Passives nicht verfügbar: {e}")).small()),
@@ -275,7 +275,7 @@ fn passives_card(ui: &mut egui::Ui, mine: &Build, theirs: &Build, tree: Option<&
             ui.label(theme::dim(format!("{label} ({}):", list.len())));
             ui.horizontal_wrapped(|ui| {
                 for p in list {
-                    let text = RichText::new(&p.name).color(if p.keystone { GOLD_BRIGHT } else if p.ascendancy { UNIQUE } else { TEXT });
+                    let text = RichText::new(&p.name).color(if p.keystone { pal().gold_bright } else if p.ascendancy { UNIQUE } else { pal().text });
                     ui.label(if p.keystone { text.strong() } else { text }).on_hover_text(p.stats.join("\n"));
                     ui.label(theme::dim("·"));
                 }

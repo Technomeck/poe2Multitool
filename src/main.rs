@@ -22,6 +22,7 @@ mod settings;
 mod theme;
 mod trade;
 mod updater;
+mod watch;
 mod win;
 
 use eframe::egui;

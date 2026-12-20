@@ -155,7 +155,7 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         let hwnd = own_hwnd(cc);
         win::set_own_hwnd(hwnd);
-        theme::apply(&ctx, settings.overlay_scale);
+        theme::apply(&ctx, settings.overlay_scale, settings.colors);
 
         let economy = Arc::new(Economy::default());
         let (tx, rx) = channel();
@@ -406,6 +406,9 @@ impl App {
         if (old.overlay_scale - new.overlay_scale).abs() > 0.001 {
             ctx.set_zoom_factor(new.overlay_scale.clamp(0.6, 2.0));
         }
+        if old.colors != new.colors {
+            theme::apply_palette(ctx, new.colors);
+        }
         if old.league != new.league {
             self.ensure_economy();
         }
@@ -488,7 +491,7 @@ impl App {
         }
         // grip lines
         let p = ui.painter();
-        let st = Stroke::new(1.0_f32, BORDER_BRIGHT);
+        let st = Stroke::new(1.0_f32, pal().border_bright);
         for k in [4.0, 8.0, 12.0] {
             p.line_segment([pos2(s.right() - 3.0 - k, s.bottom() - 3.0), pos2(s.right() - 3.0, s.bottom() - 3.0 - k)], st);
         }
@@ -501,16 +504,16 @@ impl App {
         let drag = ui.interact(rect, ui.id().with("titlebar"), Sense::click_and_drag());
         self.window_drag(&drag, DragKind::Move);
         let painter = ui.painter();
-        painter.rect_filled(rect, egui::CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, BG);
-        painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0_f32, BORDER));
+        painter.rect_filled(rect, egui::CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, pal().bg);
+        painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0_f32, pal().border));
         // diamond logo
-        diamond(painter, egui::pos2(rect.left() + 20.0, rect.center().y), 7.0, GOLD, GOLD_BRIGHT);
+        diamond(painter, egui::pos2(rect.left() + 20.0, rect.center().y), 7.0, pal().gold, pal().gold_bright);
         painter.text(
             egui::pos2(rect.left() + 36.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             title,
             egui::FontId::proportional(if overlay { 14.0 } else { 15.0 }),
-            GOLD_BRIGHT,
+            pal().gold_bright,
         );
 
         let mut child = ui.new_child(
@@ -549,7 +552,7 @@ impl App {
         self.title_bar(ui, window_title(), false);
 
         egui::TopBottomPanel::bottom("status")
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(12, 5)))
+            .frame(egui::Frame::new().fill(pal().bg).inner_margin(egui::Margin::symmetric(12, 5)))
             .show_inside(ui, |ui| {
                 ui.horizontal(|ui| {
                     let s = self.sh.settings();
@@ -569,7 +572,7 @@ impl App {
         egui::SidePanel::left("nav")
             .exact_width(196.0)
             .resizable(false)
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(10, 12)))
+            .frame(egui::Frame::new().fill(pal().bg).inner_margin(egui::Margin::symmetric(10, 12)))
             .show_inside(ui, |ui| {
                 let items = [
                     (Page::Overview, "Übersicht"),
@@ -658,10 +661,10 @@ impl App {
                 theme::card().show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.label(RichText::new("1").color(TEXT).size(16.0));
+                        ui.label(RichText::new("1").color(pal().text).size(16.0));
                         currency_icon_or_text(ui, icons, ecor, from, 24.0);
-                        ui.label(RichText::new("=").color(TEXT_DIM).size(16.0));
-                        ui.label(RichText::new(fmt_rate(rate)).color(GOLD_BRIGHT).size(18.0).strong());
+                        ui.label(RichText::new("=").color(pal().text_dim).size(16.0));
+                        ui.label(RichText::new(fmt_rate(rate)).color(pal().gold_bright).size(18.0).strong());
                         currency_icon_or_text(ui, icons, ecor, to, 24.0);
                     });
                 });
@@ -746,13 +749,13 @@ impl App {
                         } else {
                             vec![egui::pos2(r.left(), b), egui::pos2(r.right(), b), egui::pos2(r.center().x, t)]
                         };
-                        ui.painter().add(egui::Shape::convex_polygon(pts, GOLD, Stroke::NONE));
+                        ui.painter().add(egui::Shape::convex_polygon(pts, pal().gold, Stroke::NONE));
                     }
                 };
                 if right {
                     draw_arrow(ui);
                 }
-                let r = ui.add(egui::Label::new(RichText::new(label).color(GOLD).size(11.0)).sense(Sense::click()));
+                let r = ui.add(egui::Label::new(RichText::new(label).color(pal().gold).size(11.0)).sense(Sense::click()));
                 if !right {
                     draw_arrow(ui);
                 }
@@ -798,14 +801,14 @@ impl App {
                                 icons.show(ui, &e.icon, 26.0);
                                 let w_name = (ui.available_width() - w_val - w_trend - w_vol - 3.0 * ui.spacing().item_spacing.x).max(120.0);
                                 ui.allocate_ui_with_layout(egui::vec2(w_name, row_h - 4.0), Layout::left_to_right(Align::Center), |ui| {
-                                    ui.add(egui::Label::new(RichText::new(&e.name).color(TEXT)).truncate());
+                                    ui.add(egui::Label::new(RichText::new(&e.name).color(pal().text)).truncate());
                                 });
                                 let value = e.div * unit_rate;
                                 let r = ui
                                     .allocate_ui_with_layout(egui::vec2(w_val, row_h - 4.0), Layout::right_to_left(Align::Center), |ui| {
                                         ui.spacing_mut().item_spacing.x = 3.0;
                                         currency_icon_or_text(ui, icons, ecor, unit, 20.0);
-                                        ui.label(RichText::new(fmt_rate(value)).color(GOLD_BRIGHT).strong());
+                                        ui.label(RichText::new(fmt_rate(value)).color(pal().gold_bright).strong());
                                     })
                                     .response;
                                 if value > 0.0 && value < 1.0 {
@@ -819,7 +822,7 @@ impl App {
                                     } else if ch < -0.5 {
                                         BAD
                                     } else {
-                                        TEXT_DIM
+                                        pal().text_dim
                                     };
                                     ui.add_sized([46.0, 18.0], egui::Label::new(RichText::new(format!("{ch:+.0}%")).color(col).small()));
                                     if e.spark.len() >= 2 {
@@ -828,7 +831,7 @@ impl App {
                                 });
                                 ui.allocate_ui_with_layout(egui::vec2(w_vol, row_h - 4.0), Layout::right_to_left(Align::Center), |ui| {
                                     let text = if e.volume > 0.0 { format!("{} div", fmt_rate(e.volume)) } else { "–".into() };
-                                    ui.label(RichText::new(text).color(TEXT_DIM).small());
+                                    ui.label(RichText::new(text).color(pal().text_dim).small());
                                 });
                             });
                         });
@@ -843,19 +846,19 @@ impl App {
 
     fn nav_button(&mut self, ui: &mut egui::Ui, page: Page, label: &str) {
         let selected = self.page == page;
-        let text = RichText::new(format!("      {label}")).size(14.5).color(if selected { GOLD_BRIGHT } else { TEXT });
+        let text = RichText::new(format!("      {label}")).size(14.5).color(if selected { pal().gold_bright } else { pal().text });
         let btn = egui::Button::new(text)
-            .fill(if selected { BG_RAISED } else { Color32::TRANSPARENT })
-            .stroke(if selected { Stroke::new(1.0_f32, BORDER) } else { Stroke::NONE })
+            .fill(if selected { pal().raised } else { Color32::TRANSPARENT })
+            .stroke(if selected { Stroke::new(1.0_f32, pal().border) } else { Stroke::NONE })
             .min_size(egui::vec2(ui.available_width(), 32.0));
         let resp = ui.add(btn);
         let r = resp.rect;
         let c = egui::pos2(r.left() + 18.0, r.center().y);
         if selected {
-            ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(3.0, r.height())), 1.0, GOLD);
-            diamond(ui.painter(), c, 5.0, GOLD, GOLD_BRIGHT);
+            ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(3.0, r.height())), 1.0, pal().gold);
+            diamond(ui.painter(), c, 5.0, pal().gold, pal().gold_bright);
         } else {
-            diamond(ui.painter(), c, 4.5, Color32::TRANSPARENT, if resp.hovered() { GOLD } else { BORDER_BRIGHT });
+            diamond(ui.painter(), c, 4.5, Color32::TRANSPARENT, if resp.hovered() { pal().gold } else { pal().border_bright });
         }
         if resp.clicked() {
             self.page = page;
@@ -898,7 +901,7 @@ impl App {
                 if self.game_running {
                     ui.horizontal(|ui| { dot(ui, GOOD, true); ui.label(RichText::new("Path of Exile 2 läuft").color(GOOD).size(15.0)); });
                 } else {
-                    ui.horizontal(|ui| { dot(ui, TEXT_DIM, false); ui.label(RichText::new("nicht gestartet").color(TEXT_DIM).size(15.0)); });
+                    ui.horizontal(|ui| { dot(ui, pal().text_dim, false); ui.label(RichText::new("nicht gestartet").color(pal().text_dim).size(15.0)); });
                 }
             });
             theme::card().show(&mut cols[1], |ui| {
@@ -911,7 +914,7 @@ impl App {
                 ui.label(theme::dim("Divine Orb"));
                 match self.eco() {
                     Some(e) => {
-                        ui.label(RichText::new(format!("1 div = {:.0} ex", e.ex_per_div)).color(GOLD_BRIGHT).size(15.0));
+                        ui.label(RichText::new(format!("1 div = {:.0} ex", e.ex_per_div)).color(pal().gold_bright).size(15.0));
                     }
                     None => {
                         ui.horizontal(|ui| {
@@ -945,7 +948,7 @@ impl App {
                     ("Dashboard", &s.hotkeys.dashboard, "Dieses Fenster ein/aus"),
                 ];
                 for (name, key, desc) in rows {
-                    ui.label(RichText::new(name).color(TEXT));
+                    ui.label(RichText::new(name).color(pal().text));
                     key_badge(ui, key);
                     ui.label(theme::dim(desc));
                     ui.end_row();
@@ -1013,7 +1016,7 @@ impl App {
 
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Allgemein").color(GOLD));
+            ui.label(RichText::new("Allgemein").color(pal().gold));
             egui::Grid::new("general").num_columns(2).spacing([20.0, 8.0]).show(ui, |ui| {
                 ui.label("Liga");
                 self.league_combo(ui, "league_settings");
@@ -1044,7 +1047,14 @@ impl App {
 
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Hotkeys").color(GOLD));
+            ui.label(RichText::new("Farben").color(pal().gold));
+            color_rows(ui, &mut self.draft.colors);
+        });
+        ui.add_space(10.0);
+
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Hotkeys").color(pal().gold));
             ui.label(theme::dim("„Ändern“ klicken und die gewünschte Tastenkombination drücken (Esc bricht ab).").small());
             ui.add_space(4.0);
             self.hotkey_rows(ui);
@@ -1060,10 +1070,11 @@ impl App {
             for e in &self.hotkey_errors {
                 ui.label(RichText::new(format!("Achtung: {e}")).color(BAD));
             }
-        });        ui.add_space(10.0);
+        });
+        ui.add_space(10.0);
 
         theme::card().show(ui, |ui| {
-            ui.label(RichText::new("Daten").color(GOLD));
+            ui.label(RichText::new("Daten").color(pal().gold));
             ui.horizontal(|ui| {
                 if ui.button("Datenordner öffnen").clicked() {
                     win::open_url(&crate::settings::data_dir().to_string_lossy());
@@ -1162,7 +1173,7 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_min_width(190.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.add(egui::Label::new(RichText::new(*name).color(TEXT)).extend());
+                    ui.add(egui::Label::new(RichText::new(*name).color(pal().text)).extend());
                     ui.add(egui::Label::new(theme::dim(*hint).small()).extend());
                 });
 
@@ -1177,17 +1188,17 @@ impl App {
                         }
                     }
                     t.push_str("Taste drücken…");
-                    (t, GOLD_BRIGHT, GOLD)
+                    (t, pal().gold_bright, pal().gold)
                 } else if value.trim().is_empty() {
-                    ("aus".to_string(), TEXT_DIM, BORDER)
+                    ("aus".to_string(), pal().text_dim, pal().border)
                 } else {
                     match Hotkey::parse(&value) {
-                        Ok(hk) => (hk.label(), TEXT, BORDER_BRIGHT),
+                        Ok(hk) => (hk.label(), pal().text, pal().border_bright),
                         Err(_) => (value.clone(), BAD, BAD),
                     }
                 };
                 let badge = egui::Frame::new()
-                    .fill(BG)
+                    .fill(pal().bg)
                     .stroke(Stroke::new(if recording { 1.5_f32 } else { 1.0 }, stroke))
                     .corner_radius(4)
                     .inner_margin(egui::Margin::symmetric(10, 4))
@@ -1291,24 +1302,24 @@ impl App {
             egui::Align2::CENTER_CENTER,
             p.item.name.to_uppercase(),
             egui::FontId::proportional(16.0),
-            if p.item.rarity == item::Rarity::Rare { GOLD_BRIGHT } else { rarity_color(p.item.rarity) },
+            if p.item.rarity == item::Rarity::Rare { pal().gold_bright } else { rarity_color(p.item.rarity) },
         );
         if two {
-            painter.text(egui::pos2(rect.center().x + 10.0, cy + 10.0), egui::Align2::CENTER_CENTER, p.item.base.to_uppercase(), egui::FontId::proportional(13.0), GOLD);
+            painter.text(egui::pos2(rect.center().x + 10.0, cy + 10.0), egui::Align2::CENTER_CENTER, p.item.base.to_uppercase(), egui::FontId::proportional(13.0), pal().gold);
         }
 
         // ---- currency rates: 1 [div] -> [ex] 105.7 -> [chaos] 21.5
         if let Some(e) = ecor {
             centered_row(ui, "rates", |ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
-                ui.label(RichText::new("1").color(TEXT));
+                ui.label(RichText::new("1").color(pal().text));
                 currency_icon_or_text(ui, icons, ecor, "divine", 18.0);
-                arrow(ui, 14.0, TEXT_DIM);
+                arrow(ui, 14.0, pal().text_dim);
                 currency_icon_or_text(ui, icons, ecor, "exalted", 18.0);
-                ui.label(RichText::new(format!("{:.1}", e.ex_per_div)).color(TEXT));
-                arrow(ui, 14.0, TEXT_DIM);
+                ui.label(RichText::new(format!("{:.1}", e.ex_per_div)).color(pal().text));
+                arrow(ui, 14.0, pal().text_dim);
                 currency_icon_or_text(ui, icons, ecor, "chaos", 18.0);
-                ui.label(RichText::new(format!("{:.1}", e.chaos_per_div)).color(TEXT));
+                ui.label(RichText::new(format!("{:.1}", e.chaos_per_div)).color(pal().text));
             });
         }
         let mut info = vec![p.item.class.clone(), format!("{:?}", p.item.rarity)];
@@ -1337,11 +1348,11 @@ impl App {
                         if let Some(u) = &item_icon {
                             icons.show(ui, u, 34.0);
                         }
-                        arrow(ui, 20.0, GOLD);
+                        arrow(ui, 20.0, pal().gold);
                         match hero {
                             Some(v) => {
                                 let (amount, cur) = price_parts(v, ex_per_div);
-                                let r = ui.scope(|ui| price_label(ui, icons, ecor, &amount, cur, 28.0, GOLD_BRIGHT)).response;
+                                let r = ui.scope(|ui| price_label(ui, icons, ecor, &amount, cur, 28.0, pal().gold_bright)).response;
                                 if let Some(e) = ecor {
                                     r.on_hover_text(price_equivalents(e, v));
                                 }
@@ -1350,7 +1361,7 @@ impl App {
                                 ui.spinner();
                             }
                             None => {
-                                ui.label(RichText::new("kein Preis gefunden").color(TEXT_DIM).size(16.0));
+                                ui.label(RichText::new("kein Preis gefunden").color(pal().text_dim).size(16.0));
                             }
                         }
                     });
@@ -1366,11 +1377,11 @@ impl App {
                         if let Some((amount, cur, n, of)) = trade::common_ask(&r.listings) {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 3.0;
-                                ui.label(RichText::new("Meist eingestellt für").color(TEXT_DIM).small());
-                                ui.label(RichText::new(format!("{} ×", fmt_amount(amount))).color(TEXT).strong());
+                                ui.label(RichText::new("Meist eingestellt für").color(pal().text_dim).small());
+                                ui.label(RichText::new(format!("{} ×", fmt_amount(amount))).color(pal().text).strong());
                                 currency_icon_or_text(ui, icons, ecor, &cur, 16.0);
                                 let name = trade::currency_name(&cur).unwrap_or(&cur);
-                                ui.label(RichText::new(name).color(TEXT).small());
+                                ui.label(RichText::new(name).color(pal().text).small());
                             })
                             .response
                             .on_hover_text(format!("{n} der {of} günstigsten Angebote ({}) haben genau diesen Preis", trade::STATUS_OPTIONS.iter().find(|o| o.0 == self.trade_status).map_or("", |o| o.1)));
@@ -1395,16 +1406,16 @@ impl App {
         let corrupted = p.item.corrupted;
         let chip = |ui: &mut egui::Ui, dotc: Color32, label: &str, value: String, col: Color32| {
             dot(ui, dotc, true);
-            ui.label(RichText::new(label).color(TEXT_DIM).small());
+            ui.label(RichText::new(label).color(pal().text_dim).small());
             ui.label(RichText::new(value).color(col).strong());
             ui.add_space(8.0);
         };
         if pr.is_weapon() {
             centered_row(ui, "chips_dps", |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                chip(ui, GOLD, "DPS", format!("{:.1}", pr.dps()), GOLD_BRIGHT);
+                chip(ui, pal().gold, "DPS", format!("{:.1}", pr.dps()), pal().gold_bright);
                 if pr.pdps() > 0.0 {
-                    chip(ui, TEXT, "pDPS", format!("{:.1}", pr.pdps()), TEXT);
+                    chip(ui, pal().text, "pDPS", format!("{:.1}", pr.pdps()), pal().text);
                 }
                 if pr.edps() > 0.0 {
                     chip(ui, MAGIC, "eDPS", format!("{:.1}", pr.edps()), MAGIC);
@@ -1414,10 +1425,10 @@ impl App {
         centered_row(ui, "chips", |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             if let Some(a) = pr.aps {
-                chip(ui, TEXT_DIM, "APS", format!("{a:.2}"), TEXT);
+                chip(ui, pal().text_dim, "APS", format!("{a:.2}"), pal().text);
             }
             if let Some(c) = pr.crit {
-                chip(ui, TEXT_DIM, "Krit", format!("{c:.1}%"), TEXT);
+                chip(ui, pal().text_dim, "Krit", format!("{c:.1}%"), pal().text);
             }
             let defs = [
                 ("AR", pr.armour, Color32::from_rgb(220, 150, 90)),
@@ -1432,10 +1443,10 @@ impl App {
                 }
             }
             if let Some(b) = pr.block {
-                chip(ui, TEXT_DIM, "Block", format!("{b:.0}%"), TEXT);
+                chip(ui, pal().text_dim, "Block", format!("{b:.0}%"), pal().text);
             }
             if pr.sockets > 0 {
-                chip(ui, TEXT_DIM, "Sockets", pr.sockets.to_string(), TEXT);
+                chip(ui, pal().text_dim, "Sockets", pr.sockets.to_string(), pal().text);
             }
             if corrupted {
                 dot(ui, BAD, true);
@@ -1476,7 +1487,7 @@ impl App {
                         trade::apply_margin(&mut p.filters, &mut p.equip, p.margin);
                     }
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(format!("Preis-Marge {:.0}%", p.margin * 100.0)).color(TEXT_DIM).size(9.5));
+                        ui.label(RichText::new(format!("Preis-Marge {:.0}%", p.margin * 100.0)).color(pal().text_dim).size(9.5));
                         let mut pct = p.margin * 100.0;
                         if mini_slider(ui, &mut pct, 50.0, 100.0, 80.0, true) {
                             p.margin = pct / 100.0;
@@ -1508,7 +1519,7 @@ impl App {
             for f in &mut p.equip {
                 stripe = !stripe;
                 let text = format!("{}: {}", f.label, fmt_amount(f.value));
-                filter_row(ui, stripe, &mut f.enabled, "Basis", TEXT_DIM, &text, TEXT, "Eigenschaft des Items (Equipment Filter)", Some(f.value), &mut f.margin, &mut f.min, &mut f.max, None);
+                filter_row(ui, stripe, &mut f.enabled, "Basis", pal().text_dim, &text, pal().text, "Eigenschaft des Items (Equipment Filter)", Some(f.value), &mut f.margin, &mut f.min, &mut f.max, None);
             }
             for f in &mut p.filters {
                 stripe = !stripe;
@@ -1523,13 +1534,13 @@ impl App {
 
         // ---- recommended price + actions
         ui.add_space(6.0);
-        ui.label(RichText::new("EMPFOHLENER PREIS").color(TEXT_DIM).size(10.5));
+        ui.label(RichText::new("EMPFOHLENER PREIS").color(pal().text_dim).size(10.5));
         match &p.trade {
             TradeState::Done(r) => {
                 ui.horizontal(|ui| match estimate {
                     Some(v) => {
                         let (amount, cur) = price_parts(v, ex_per_div);
-                        price_label(ui, icons, ecor, &amount, cur, 18.0, GOLD_BRIGHT);
+                        price_label(ui, icons, ecor, &amount, cur, 18.0, pal().gold_bright);
                     }
                     None => {
                         ui.label(theme::dim("–"));
@@ -1542,7 +1553,7 @@ impl App {
                     ui.spinner();
                     match crate::ratelimit::waiting_secs() {
                         Some(s) => {
-                            ui.label(RichText::new(format!("Trade-Limit: warte {s} s …")).color(GOLD)).on_hover_text(
+                            ui.label(RichText::new(format!("Trade-Limit: warte {s} s …")).color(pal().gold)).on_hover_text(
                                 "Die offizielle Trade-Seite erlaubt nur wenige Suchen pro Minute (pro IP, zählt auch deinen Browser mit). \
                                  Die App wartet kurz, statt sich bis zu 30 Minuten sperren zu lassen.",
                             );
@@ -1564,7 +1575,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let loading = matches!(p.trade, TradeState::Loading);
-            if ui.add_enabled(!loading, egui::Button::new(RichText::new("Suchen").color(GOLD_BRIGHT))).clicked() {
+            if ui.add_enabled(!loading, egui::Button::new(RichText::new("Suchen").color(pal().gold_bright))).clicked() {
                 do_search = true;
             }
             if ui.button("Trade öffnen").on_hover_text("Öffnet die Trade-Seite mit genau diesen Filtern").clicked() {
@@ -1600,21 +1611,21 @@ impl App {
                 ui.add_space(6.0);
                 egui::Grid::new("listings").num_columns(5).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
                     for h in ["PREIS", "ILVL", "QUALITÄT", "SOCKEL", "GELISTET"] {
-                        ui.label(RichText::new(h).color(TEXT_DIM).size(10.0));
+                        ui.label(RichText::new(h).color(pal().text_dim).size(10.0));
                     }
                     ui.end_row();
                     for l in &r.listings {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 3.0;
-                            price_label(ui, icons, ecor, &fmt_amount(l.amount), &l.currency, 13.0, GOLD_BRIGHT);
+                            price_label(ui, icons, ecor, &fmt_amount(l.amount), &l.currency, 13.0, pal().gold_bright);
                         })
                         .response
                         .on_hover_text(l.div.map(|d| format!("≈ {}", crate::economy::format_price(d, ex_per_div))).unwrap_or_default());
-                        ui.label(RichText::new(l.ilvl.map_or("-".into(), |v| v.to_string())).color(TEXT));
-                        ui.label(RichText::new(l.quality.map_or("-".into(), |v| format!("{v}%"))).color(TEXT));
-                        ui.label(RichText::new(l.sockets.to_string()).color(TEXT));
+                        ui.label(RichText::new(l.ilvl.map_or("-".into(), |v| v.to_string())).color(pal().text));
+                        ui.label(RichText::new(l.quality.map_or("-".into(), |v| format!("{v}%"))).color(pal().text));
+                        ui.label(RichText::new(l.sockets.to_string()).color(pal().text));
                         ui.horizontal(|ui| {
-                            dot(ui, if l.online { GOOD } else { TEXT_DIM }, l.online);
+                            dot(ui, if l.online { GOOD } else { pal().text_dim }, l.online);
                             ui.label(theme::dim(&l.indexed).small());
                         });
                         ui.end_row();
@@ -1636,7 +1647,7 @@ impl App {
         if self.price_history.is_empty() {
             return;
         }
-        ui.label(RichText::new("VERLAUF").color(TEXT_DIM).small());
+        ui.label(RichText::new("VERLAUF").color(pal().text_dim).small());
         let mut again: Option<Item> = None;
         for it in &self.price_history {
             let resp = ui.add(egui::Button::new(RichText::new(&it.name).color(rarity_color(it.rarity))).frame(false));
@@ -1657,7 +1668,7 @@ impl App {
         let overlay = self.view != View::Dashboard;
 
         if let Some((done, total)) = self.ritual_progress {
-            ui.label(RichText::new("Lade Item-Icons (nur beim ersten Mal)…").color(TEXT));
+            ui.label(RichText::new("Lade Item-Icons (nur beim ersten Mal)…").color(pal().text));
             let p = if total > 0 { done as f32 / total as f32 } else { 0.0 };
             ui.add(egui::ProgressBar::new(p).text(format!("{done} / {total}")));
             ui.add_space(8.0);
@@ -1718,7 +1729,7 @@ impl App {
 
         if show_table {
             ui.add_space(6.0);
-            ui.label(RichText::new("Alle Omen-Preise").color(GOLD));
+            ui.label(RichText::new("Alle Omen-Preise").color(pal().gold));
             ui.label(theme::dim(format!("Hervorgehoben ab {threshold} ex (änderbar in den Einstellungen)")).small());
             let mut search = std::mem::take(&mut self.search_ritual);
             self.price_table(ui, &["Ritual"], &mut search, Some(threshold));
@@ -1755,8 +1766,8 @@ impl App {
         let league = self.sh.settings().league;
         let omen = best.category == "Ritual";
         let frame = egui::Frame::new()
-            .fill(if hot { Color32::from_rgb(52, 42, 22) } else { BG_RAISED })
-            .stroke(Stroke::new(1.0_f32, if hot { GOLD } else { BORDER }))
+            .fill(if hot { Color32::from_rgb(52, 42, 22) } else { pal().raised })
+            .stroke(Stroke::new(1.0_f32, if hot { pal().gold } else { pal().border }))
             .corner_radius(6)
             .inner_margin(egui::Margin::same(8));
         frame.show(ui, |ui| {
@@ -1765,7 +1776,7 @@ impl App {
                 self.icons.show(ui, &best.icon, 36.0);
                 ui.vertical(|ui| {
                     let title = if uncertain { format!("Möglich: {}", best.name) } else { best.name.clone() };
-                    ui.label(RichText::new(title).color(if hot { GOLD_BRIGHT } else { TEXT }).strong());
+                    ui.label(RichText::new(title).color(if hot { pal().gold_bright } else { pal().text }).strong());
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         ui.label(theme::dim(if omen { "Omen" } else { "Unique" }).small());
@@ -1798,7 +1809,7 @@ impl App {
                                     format!("{kind} {} {short}", fmt_rate(v.div * rate))
                                 })
                                 .collect();
-                            ui.label(RichText::new(list.join(" · ")).color(TEXT_DIM).small()).on_hover_text(format!(
+                            ui.label(RichText::new(list.join(" · ")).color(pal().text_dim).small()).on_hover_text(format!(
                                 "Dieses Unique gibt es auf {} Basen, die im Favours-Fenster gleich aussehen – daher die Spanne.\n\
                                  Welche Basis es ist, zeigt der Price Check: Maus aufs Item + {}.",
                                 vars.len(),
@@ -1815,7 +1826,7 @@ impl App {
                             let r = ui
                                 .horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 3.0;
-                                    ui.label(RichText::new(text).color(if hot { GOLD_BRIGHT } else { GOLD }).size(16.0).strong());
+                                    ui.label(RichText::new(text).color(if hot { pal().gold_bright } else { pal().gold }).size(16.0).strong());
                                     currency_icon_or_text(ui, &self.icons, eco, unit, 20.0);
                                 })
                                 .response;
@@ -1835,9 +1846,9 @@ impl App {
                                 range_text(lo, hi, e.ex_per_div),
                                 range_text(lo, hi, e.chaos_per_div)
                             ));
-                            ui.label(RichText::new("poe.ninja").color(TEXT_DIM).size(10.0));
+                            ui.label(RichText::new("poe.ninja").color(pal().text_dim).size(10.0));
                         }
-                        let col = if *conf >= 70.0 { GOOD } else if *conf >= 55.0 { GOLD } else { BAD };
+                        let col = if *conf >= 70.0 { GOOD } else if *conf >= 55.0 { pal().gold } else { BAD };
                         ui.label(RichText::new(format!("{conf:.0} % sicher")).color(col).small()).on_hover_text(format!(
                             "Erkennungssicherheit: Wie genau das Bild im Favours-Fenster ({}×{} Felder) mit dem offiziellen Icon übereinstimmt.\nAb 70 % sicher · 55–70 % bitte prüfen · unter 55 % unsicher.\nDer Prozentwert sagt nichts über den Preis aus.",
                             d.w, d.h
@@ -1861,19 +1872,19 @@ impl App {
             let r = egui::Rect::from_min_size(egui::pos2(area.left() + 2.0, cy - h / 2.0), egui::vec2(area.width() - 4.0, h));
             let is_best = row.value_div.is_some_and(|v| (v - best).abs() < 1e-12);
             let painter = ui.painter();
-            painter.rect_filled(r, 5.0, Color32::from_rgba_unmultiplied(14, 12, 10, 235));
+            painter.rect_filled(r, 5.0, theme::badge_fill());
             painter.rect_stroke(
                 r,
                 5.0,
-                Stroke::new(if is_best { 2.0_f32 } else { 1.0_f32 }, if is_best { GOLD_BRIGHT } else { BORDER_BRIGHT }),
+                Stroke::new(if is_best { 2.0_f32 } else { 1.0_f32 }, if is_best { pal().gold_bright } else { pal().border_bright }),
                 egui::StrokeKind::Inside,
             );
             let pending = matches!(row.gem_price, crate::runes::GemPrice::Pending);
             let (text, col) = match row.value_div {
-                Some(v) => (crate::economy::format_price(v, ex_per_div), if is_best { GOLD_BRIGHT } else { TEXT }),
-                None if pending => ("…".to_string(), TEXT_DIM),
-                None if matches!(row.gem_price, crate::runes::GemPrice::Done(None)) && row.gem.is_some() => ("–".to_string(), TEXT_DIM),
-                None => ("?".to_string(), TEXT_DIM),
+                Some(v) => (crate::economy::format_price(v, ex_per_div), if is_best { pal().gold_bright } else { pal().text }),
+                None if pending => ("…".to_string(), pal().text_dim),
+                None if matches!(row.gem_price, crate::runes::GemPrice::Done(None)) && row.gem.is_some() => ("–".to_string(), pal().text_dim),
+                None => ("?".to_string(), pal().text_dim),
             };
             painter.text(
                 egui::pos2(r.left() + 8.0, r.center().y),
@@ -1937,16 +1948,16 @@ impl App {
                         format!("{ex:.1} ex")
                     };
                     let (color, border) = match ex {
-                        ex if ex >= threshold => (GOLD_BRIGHT, GOLD_BRIGHT),
-                        ex if ex < 1.0 => (TEXT_DIM, BORDER_BRIGHT),
-                        _ => (TEXT, BORDER_BRIGHT),
+                        ex if ex >= threshold => (pal().gold_bright, pal().gold_bright),
+                        ex if ex < 1.0 => (pal().text_dim, pal().border_bright),
+                        _ => (pal().text, pal().border_bright),
                     };
                     (if c.rough() { format!("~{value}") } else { value }, color, border)
                 }
-                None => ("?".to_string(), TEXT_DIM, BORDER_BRIGHT),
+                None => ("?".to_string(), pal().text_dim, pal().border_bright),
             };
             let painter = ui.painter();
-            painter.rect_filled(r, 3.0, Color32::from_rgba_unmultiplied(14, 12, 10, 235));
+            painter.rect_filled(r, 3.0, theme::badge_fill());
             painter.rect_stroke(r, 3.0, Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
             painter.text(r.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(size.y * 0.72), color);
         }
@@ -2004,9 +2015,9 @@ impl App {
                         ui.set_height(row_h - 4.0);
                         ui.horizontal_centered(|ui| {
                             self.icons.show(ui, &e.icon, 24.0);
-                            ui.label(RichText::new(&e.name).color(if hot { GOLD_BRIGHT } else { TEXT }));
+                            ui.label(RichText::new(&e.name).color(if hot { pal().gold_bright } else { pal().text }));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(RichText::new(eco.format(e.div)).color(if hot { GOLD_BRIGHT } else { GOLD }).strong());
+                                ui.label(RichText::new(eco.format(e.div)).color(if hot { pal().gold_bright } else { pal().gold }).strong());
                                 if let Some(ch) = e.change {
                                     let col = if ch >= 0.0 { GOOD } else { BAD };
                                     ui.label(RichText::new(format!("{ch:+.0}%")).color(col).small());
@@ -2026,7 +2037,7 @@ impl App {
                 ui.label(RichText::new(e).color(BAD));
             }
             Some(Ok(hits)) if hits.is_empty() => {
-                ui.label(RichText::new("Keine Modifier erkannt.").color(TEXT));
+                ui.label(RichText::new("Keine Modifier erkannt.").color(pal().text));
                 ui.label(theme::dim("Ist das Auswahlfenster offen und nicht verdeckt? Tipp: In den Einstellungen „Screenshots von Scans speichern“ aktivieren und mir den Screenshot schicken."));
             }
             Some(Ok(hits)) => {
@@ -2036,11 +2047,11 @@ impl App {
                         if let Some(m) = &h.matched {
                             ui.horizontal(|ui| {
                                 let affix = if m.affix == "prefix" { "Präfix" } else { "Suffix" };
-                                ui.label(RichText::new(affix).color(TEXT_DIM).small());
+                                ui.label(RichText::new(affix).color(pal().text_dim).small());
                                 let col = match m.tier {
-                                    1 => GOLD_BRIGHT,
-                                    2 => GOLD,
-                                    _ => TEXT,
+                                    1 => pal().gold_bright,
+                                    2 => pal().gold,
+                                    _ => pal().text,
                                 };
                                 ui.label(RichText::new(format!("T{} / {}", m.tier, m.tier_count)).color(col).strong());
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2117,10 +2128,10 @@ impl App {
                     ui.set_height(row_h - 6.0);
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(&r.notable).color(GOLD_BRIGHT));
+                            ui.label(RichText::new(&r.notable).color(pal().gold_bright));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if let Some(c) = cost(r) {
-                                    ui.label(RichText::new(crate::economy::format_price(c, ex_per_div)).color(GOLD).strong());
+                                    ui.label(RichText::new(crate::economy::format_price(c, ex_per_div)).color(pal().gold).strong());
                                 }
                             });
                         });
@@ -2144,7 +2155,7 @@ impl App {
         }
         let mut close = false;
         let mut start: Option<UpdateInfo> = None;
-        egui::Window::new(RichText::new("Update verfügbar").color(GOLD_BRIGHT))
+        egui::Window::new(RichText::new("Update verfügbar").color(pal().gold_bright))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
@@ -2155,7 +2166,7 @@ impl App {
                     ui.label(theme::dim(format!("Du hast Version {}.", updater::VERSION)));
                     if !info.notes.trim().is_empty() {
                         ui.add_space(6.0);
-                        ui.label(RichText::new("WAS IST NEU").color(TEXT_DIM).size(10.5));
+                        ui.label(RichText::new("WAS IST NEU").color(pal().text_dim).size(10.5));
                         theme::card().show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| release_notes(ui, &info.notes));
@@ -2440,6 +2451,41 @@ fn quit() {
     std::process::exit(0);
 }
 
+/// Colour settings: ready-made sets and one picker per colour.
+fn color_rows(ui: &mut egui::Ui, p: &mut Palette) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::dim("Fertige Farben:"));
+        for (name, preset) in [("Grün", Palette::GREEN), ("Grün, helle Schrift", Palette::GREEN_BRIGHT), ("Klassisch (Gold)", Palette::CLASSIC)] {
+            // not in the palette's own text colour: it may be the unreadable one
+            let text = RichText::new(name).color(if *p == preset { pal().gold_bright } else { pal().gold });
+            if ui.button(text).clicked() {
+                *p = preset;
+            }
+        }
+    });
+    ui.add_space(4.0);
+    egui::Grid::new("colors").num_columns(6).spacing([12.0, 8.0]).show(ui, |ui| {
+        let rows = [
+            [("Schrift", &mut p.text), ("Nebentext", &mut p.text_dim), ("Überschriften, Preise", &mut p.gold)],
+            [("Hervorhebung", &mut p.gold_bright), ("Rahmen", &mut p.border), ("Rahmen außen", &mut p.border_bright)],
+            [("Titelleiste, Felder", &mut p.bg), ("Fenster", &mut p.panel), ("Karten, Knöpfe", &mut p.raised)],
+        ];
+        for row in rows {
+            for (name, color) in row {
+                // the frame keeps dark colours visible on the dark card
+                egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().text_dim)).corner_radius(4).inner_margin(1).show(ui, |ui| {
+                    egui::color_picker::color_edit_button_srgba(ui, color, egui::color_picker::Alpha::Opaque);
+                });
+                ui.label(theme::dim(name));
+            }
+            ui.end_row();
+        }
+    });
+    if p.text_contrast() < 3.0 {
+        ui.label(RichText::new("Die Schrift hebt sich kaum vom Hintergrund ab. Wähle eine hellere Schrift oder einen anderen Hintergrund.").color(BAD));
+    }
+}
+
 fn page_header(ui: &mut egui::Ui, title: &str, hotkey: &str, text: &str) {
     ui.horizontal(|ui| {
         ui.label(theme::gold_heading(title));
@@ -2453,19 +2499,19 @@ fn page_header(ui: &mut egui::Ui, title: &str, hotkey: &str, text: &str) {
 
 fn key_badge(ui: &mut egui::Ui, key: &str) {
     egui::Frame::new()
-        .fill(BG)
-        .stroke(Stroke::new(1.0_f32, BORDER_BRIGHT))
+        .fill(pal().bg)
+        .stroke(Stroke::new(1.0_f32, pal().border_bright))
         .corner_radius(4)
         .inner_margin(egui::Margin::symmetric(6, 1))
         .show(ui, |ui| {
-            ui.label(RichText::new(if key.is_empty() { "–" } else { key }).color(GOLD_BRIGHT).monospace().size(12.0));
+            ui.label(RichText::new(if key.is_empty() { "–" } else { key }).color(pal().gold_bright).monospace().size(12.0));
         });
 }
 
 fn empty_state(ui: &mut egui::Ui, text: &str) {
     ui.add_space(30.0);
     ui.vertical_centered(|ui| {
-        let (r, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), Sense::hover()); diamond(ui.painter(), r.center(), 10.0, BG_RAISED, BORDER_BRIGHT);
+        let (r, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), Sense::hover()); diamond(ui.painter(), r.center(), 10.0, pal().raised, pal().border_bright);
         ui.label(theme::dim(text));
     });
 }
@@ -2517,10 +2563,10 @@ fn icon_button(ui: &mut egui::Ui, kind: IconKind) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), Sense::click());
     let hovered = resp.hovered();
     if hovered {
-        let bg = if matches!(kind, IconKind::Close) { Color32::from_rgb(120, 40, 30) } else { BG_HOVER };
+        let bg = if matches!(kind, IconKind::Close) { Color32::from_rgb(120, 40, 30) } else { pal().hover() };
         ui.painter().rect_filled(rect, 4.0, bg);
     }
-    let col = if hovered { GOLD_BRIGHT } else { TEXT };
+    let col = if hovered { pal().gold_bright } else { pal().text };
     let c = rect.center();
     let s = 5.0;
     let stroke = Stroke::new(1.5_f32, col);
@@ -2566,7 +2612,7 @@ fn filter_row(
         let left = 18.0 + 42.0;
         let mid_w = (ui.available_width() - right - left).max(80.0);
         // row height known up front so everything can be centered vertically
-        let text_h = ui.fonts(|f| f.layout(text.to_string(), egui::FontId::proportional(12.0), TEXT, mid_w).size().y);
+        let text_h = ui.fonts(|f| f.layout(text.to_string(), egui::FontId::proportional(12.0), pal().text, mid_w).size().y);
         let row_h = (text_h + if value.is_some() { 13.0 } else { 0.0 }).max(24.0);
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), row_h), Layout::left_to_right(Align::Center), |ui| {
             ui.set_height(row_h);
@@ -2580,7 +2626,7 @@ fn filter_row(
                 ui.spacing_mut().item_spacing.y = 1.0;
                 let content_h = text_h + if value.is_some() { 13.0 } else { 0.0 };
                 ui.add_space(((row_h - content_h) / 2.0).max(0.0));
-                let col = if *enabled { text_col } else { TEXT_DIM };
+                let col = if *enabled { text_col } else { pal().text_dim };
                 let l = ui.add(egui::Label::new(RichText::new(text).color(col).size(12.0)).wrap().sense(Sense::click())).on_hover_text(hover);
                 toggled |= l.clicked();
                 if let Some(v) = value {
@@ -2591,7 +2637,7 @@ fn filter_row(
                             *margin = pct / 100.0;
                             *min = Some(trade::margin_min(v, *margin));
                         }
-                        ui.label(RichText::new(format!("{pct:.0}%")).color(TEXT_DIM).size(9.5));
+                        ui.label(RichText::new(format!("{pct:.0}%")).color(pal().text_dim).size(9.5));
                     });
                 }
             });            if toggled {
@@ -2627,17 +2673,17 @@ fn release_notes(ui: &mut egui::Ui, md: &str) {
         let plain = l.replace("**", "").replace('`', "");
         if let Some(h) = plain.strip_prefix("### ").or_else(|| plain.strip_prefix("## ")) {
             ui.add_space(4.0);
-            ui.label(RichText::new(h).color(GOLD).strong());
+            ui.label(RichText::new(h).color(pal().gold).strong());
         } else if let Some(item) = plain.trim_start().strip_prefix("- ").or_else(|| plain.trim_start().strip_prefix("* ")) {
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(if plain.starts_with(' ') { 14.0 } else { 2.0 });
-                dot(ui, GOLD, true);
-                ui.add(egui::Label::new(RichText::new(item).color(TEXT).size(12.5)).wrap());
+                dot(ui, pal().gold, true);
+                ui.add(egui::Label::new(RichText::new(item).color(pal().text).size(12.5)).wrap());
             });
         } else if plain.trim().is_empty() {
             ui.add_space(2.0);
         } else {
-            ui.add(egui::Label::new(RichText::new(plain).color(TEXT).size(12.5)).wrap());
+            ui.add(egui::Label::new(RichText::new(plain).color(pal().text).size(12.5)).wrap());
         }
     }
 }
@@ -2661,8 +2707,8 @@ fn mini_slider(ui: &mut egui::Ui, value: &mut f32, lo: f32, hi: f32, width: f32,
     let x = rect.left() + t * rect.width();
     let rail = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.center().y - 1.5), egui::pos2(rect.right(), rect.center().y + 1.5));
     let p = ui.painter();
-    p.rect_filled(rail, 1.5, BORDER);
-    let (fill, knob) = if enabled { (GOLD, GOLD_BRIGHT) } else { (BORDER_BRIGHT, TEXT_DIM) };
+    p.rect_filled(rail, 1.5, pal().border);
+    let (fill, knob) = if enabled { (pal().gold, pal().gold_bright) } else { (pal().border_bright, pal().text_dim) };
     p.rect_filled(egui::Rect::from_min_max(rail.min, egui::pos2(x, rail.max.y)), 1.5, fill);
     p.circle_filled(egui::pos2(x, rect.center().y), if resp.hovered() || resp.dragged() { 5.0 } else { 4.0 }, knob);
     changed
@@ -2683,10 +2729,10 @@ fn filter_header(ui: &mut egui::Ui, on: usize, total: usize) {
         egui::Align2::LEFT_CENTER,
         format!("FILTER  {on}/{total} aktiv · Zeile anklicken = an/aus"),
         font.clone(),
-        TEXT_DIM,
+        pal().text_dim,
     );
     for (x, t) in [(min_c, "MIN"), (max_c, "MAX"), (tier_c, "TIER")] {
-        p.text(egui::pos2(x, y), egui::Align2::CENTER_CENTER, t, font.clone(), GOLD);
+        p.text(egui::pos2(x, y), egui::Align2::CENTER_CENTER, t, font.clone(), pal().gold);
     }
     resp.on_hover_text(
         "MIN – gesuchter Mindestwert. Startwert = Wert deines Items × Marge (Regler unter dem Text).\n\
@@ -2700,12 +2746,12 @@ fn filter_header(ui: &mut egui::Ui, on: usize, total: usize) {
 fn tier_box(ui: &mut egui::Ui, tier: Option<u32>) {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(26.0, 22.0), Sense::hover());
     let p = ui.painter();
-    p.rect_stroke(rect, 3.0, Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
+    p.rect_stroke(rect, 3.0, Stroke::new(1.0_f32, pal().border), egui::StrokeKind::Inside);
     if let Some(t) = tier {
         let col = match t {
-            1 => GOLD_BRIGHT,
+            1 => pal().gold_bright,
             2 => GOOD,
-            _ => TEXT,
+            _ => pal().text,
         };
         p.text(rect.center(), egui::Align2::CENTER_CENTER, t.to_string(), egui::FontId::proportional(12.0), col);
         resp.on_hover_text(format!("Tier {t} (1 = bester)"));
@@ -2776,7 +2822,7 @@ fn currency_icon_or_text(ui: &mut egui::Ui, icons: &crate::icons::Icons, eco: Op
     match eco.and_then(|e| e.find(trade::currency_name(cur)?)).map(|p| p.icon.clone()).filter(|s| !s.is_empty()) {
         Some(u) => icons.show(ui, &u, size),
         None => {
-            ui.label(RichText::new(trade::currency_label(cur)).color(TEXT_DIM).size(size * 0.6));
+            ui.label(RichText::new(trade::currency_label(cur)).color(pal().text_dim).size(size * 0.6));
         }
     }
 }
@@ -2802,11 +2848,11 @@ fn type_row(ui: &mut egui::Ui, stripe: bool, exact: &mut bool, text: &str, hover
     child.add_enabled(false, egui::Checkbox::without_text(&mut on));
     let tag_w = 52.0;
     let (tr, _) = child.allocate_exact_size(egui::vec2(tag_w, h), Sense::hover());
-    child.painter().text(tr.left_center(), egui::Align2::LEFT_CENTER, "Typ", egui::FontId::proportional(11.0), TEXT_DIM);
-    child.label(RichText::new(text).color(if *exact { TEXT } else { GOLD_BRIGHT }));
+    child.painter().text(tr.left_center(), egui::Align2::LEFT_CENTER, "Typ", egui::FontId::proportional(11.0), pal().text_dim);
+    child.label(RichText::new(text).color(if *exact { pal().text } else { pal().gold_bright }));
     child.with_layout(Layout::right_to_left(Align::Center), |ui| {
         let label = if *exact { "nur diese Basis" } else { "alle Basen" };
-        ui.label(RichText::new(label).color(TEXT_DIM).small());
+        ui.label(RichText::new(label).color(pal().text_dim).small());
     });
 }
 
@@ -2814,20 +2860,20 @@ fn mod_kind_label(kind: item::ModKind, affix: Option<&'static str>, unique: bool
     use item::ModKind::*;
     match kind {
         Explicit if !unique && affix.is_some() => (affix.unwrap(), if affix == Some("Prefix") { Color32::from_rgb(140, 170, 255) } else { Color32::from_rgb(150, 210, 160) }),
-        Implicit => ("Implicit", TEXT_DIM),
+        Implicit => ("Implicit", pal().text_dim),
         Rune => ("Rune", Color32::from_rgb(200, 120, 200)),
         Enchant => ("Enchant", Color32::from_rgb(180, 180, 255)),
         Desecrated => ("Desecr.", DESECRATED),
         Fractured => ("Fractured", Color32::from_rgb(200, 170, 110)),
         Crafted => ("Crafted", Color32::from_rgb(180, 220, 255)),
         Explicit if unique => ("Unique", UNIQUE),
-        Explicit => ("Mod", TEXT_DIM),
+        Explicit => ("Mod", pal().text_dim),
     }
 }
 
 /// Small 7-day trend line.
 fn sparkline(ui: &mut egui::Ui, data: &[f64], size: egui::Vec2) {
-    sparkline_colored(ui, data, size, GOLD);
+    sparkline_colored(ui, data, size, pal().gold);
 }
 
 fn sparkline_colored(ui: &mut egui::Ui, data: &[f64], size: egui::Vec2, color: Color32) {

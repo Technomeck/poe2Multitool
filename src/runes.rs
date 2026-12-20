@@ -152,7 +152,18 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<RuneSc
     let region = Rect { x: 0, y: 0, w: (img.w as f32 * 0.45) as i32, h: (img.h as f32 * 0.75) as i32 };
     let crop = img.crop(0, 0, region.w as u32, region.h as u32);
     let upscale = if img.h <= 1200 { 1.6 } else { 1.2 };
-    let lines = crate::ocr::recognize(&crop, upscale)?;
+    let mut lines = crate::ocr::recognize(&crop, upscale)?;
+    let has_rows = |lines: &[crate::ocr::OcrLine]| lines.iter().any(|l| parse_row(&l.text).is_some() || parse_gem_row(&l.text).is_some());
+    // with only two or three rewards Windows sometimes reads none of them: try other sizes
+    for factor in [1.25, 0.8, 1.6] {
+        if has_rows(&lines) {
+            break;
+        }
+        let again = crate::ocr::recognize(&crop, upscale * factor)?;
+        if has_rows(&again) {
+            lines = again;
+        }
+    }
 
     let found_title = lines.iter().any(|l| {
         let t = l.text.to_lowercase();
