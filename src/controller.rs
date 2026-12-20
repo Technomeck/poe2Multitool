@@ -48,7 +48,7 @@ impl View {
             View::Ritual => "Ritual-Belohnungen",
             View::Reveal => "Verborgene Mods",
             View::Runes => "Runen-Belohnungen",
-            View::Essences => "Essence-Truhe",
+            View::Essences => "Stash-Ninja",
             View::Expedition => "Inseln & Sagas",
             View::Instill => "Amulett-Instilling",
         }
@@ -486,7 +486,8 @@ fn rune_scan(sh: &Arc<Shared>) {
     }
 }
 
-/// F10: price badges on the essence stash tab (F10 again closes).
+/// F10: price badges on the open stash tab (F10 again closes). The essence tab has its own exact scan
+/// (only the biggest tier of each essence), every other tab the general one.
 fn essence_scan(sh: &Arc<Shared>) {
     let (view, visible) = sh.current();
     if visible && view == View::Essences {
@@ -500,9 +501,15 @@ fn essence_scan(sh: &Arc<Shared>) {
     let game = win::game_window().and_then(win::client_rect).filter(|r| r.w > 0 && r.h > 0);
     let res = (|| -> Result<(crate::essences::EssenceScan, Rect, Rect, capture::Image), String> {
         let game = game.ok_or("Path of Exile 2 wurde nicht gefunden")?;
-        let img = capture_game(sh, "essences")?;
+        let img = capture_game(sh, "stash")?;
         let eco = sh.economy.get().ok_or("Preisdaten werden noch geladen – gleich nochmal versuchen")?;
-        let scan = crate::essences::scan(&img, (game.x, game.y), &eco)?;
+        let scan = match crate::essences::scan(&img, (game.x, game.y), &eco) {
+            Ok(scan) => scan,
+            Err(e) => {
+                log::info!("not the essence tab ({e}), general stash scan");
+                crate::stash::scan(&img, (game.x, game.y), &eco)?
+            }
+        };
         // just big enough for all badges
         let half = (scan.slot * 0.6) as i32;
         let (xs, ys) = (|| scan.cells.iter().map(|c| c.x), || scan.cells.iter().map(|c| c.y));
@@ -522,7 +529,7 @@ fn essence_scan(sh: &Arc<Shared>) {
             watch_panel(sh, View::Essences, game, &img);
         }
         Err(e) => {
-            log::info!("essence scan failed: {e}");
+            log::info!("stash scan failed: {e}");
             sh.send(Msg::Essences(Err(e), Rect::default()));
             // next to the stash panel
             let place = game.map(|g| (g.x + (g.w as f32 * 0.40) as i32, g.y + (g.h as f32 * 0.15) as i32));

@@ -20,6 +20,7 @@ mod ratelimit;
 mod ritual;
 mod runes;
 mod settings;
+mod stash;
 mod theme;
 mod trade;
 mod updater;
@@ -124,6 +125,14 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
             for c in &r.cells {
                 let price = c.item.as_ref().map_or("-".into(), |i| eco.format(i.div));
                 let _ = writeln!(out, "({:4},{:4}) {} = {}{price}", c.x, c.y, c.name, if c.rough() { "~" } else { "" });
+            }
+        }
+        "stash" => {
+            let t = std::time::Instant::now();
+            let r = stash::scan(&img, (0, 0), &eco)?;
+            let _ = writeln!(out, "took {:?}", t.elapsed());
+            for l in &r.debug_lines {
+                let _ = writeln!(out, "  {l}");
             }
         }
         "ritual" => {

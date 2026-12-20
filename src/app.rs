@@ -60,12 +60,11 @@ const NAV_MAX: f32 = 340.0;
 
 const NAV: &[(&str, &[Page])] = &[
     ("", &[Page::Overview]),
-    ("HANDEL", &[Page::Price, Page::Economy]),
+    ("HANDEL", &[Page::Price, Page::Economy, Page::Essences]),
     ("EXPEDITION", &[Page::Runes, Page::Expedition]),
     ("RITUAL", &[Page::Ritual]),
     ("ABYSS", &[Page::Reveal]),
     ("DELIRIUM", &[Page::Instill]),
-    ("ESSENCE", &[Page::Essences]),
     ("SPIELER", &[Page::Builds, Page::Maps]),
     ("APP", &[Page::Settings]),
 ];
@@ -98,7 +97,7 @@ impl Page {
             Page::Ritual => "Omen of Light",
             Page::Reveal => "Ancient Jawbone",
             Page::Instill => "Concentrated Liquid Isolation",
-            Page::Essences => "Perfect Essence of Flames",
+            Page::Essences => "Chaos Orb",
             Page::Builds => "Uncut Skill Gem (Level 20)",
             Page::Overview | Page::Maps | Page::Settings => return None,
         })
@@ -108,12 +107,12 @@ impl Page {
 /// What the hotkeys do, in the order of the menu: (page, None = the dashboard itself; hint).
 const HOTKEYS: [(Option<Page>, &str); 8] = [
     (Some(Page::Price), "Maus über ein Item halten"),
+    (Some(Page::Essences), "Truhe: Werte im offenen Tab (Currency, Essences, Runen …)"),
     (Some(Page::Runes), "Expedition: Belohnungen am Runestone bewerten"),
     (Some(Page::Expedition), "Expedition: Weltkarte, Maus auf „Uncharted Waters“"),
     (Some(Page::Ritual), "Ritual: Favours-Fenster bewerten"),
     (Some(Page::Reveal), "Abyss: die drei aufgedeckten Mods bewerten"),
     (Some(Page::Instill), "Delirium: Liquid Emotions und Notables"),
-    (Some(Page::Essences), "Essence-Tab in der Truhe bewerten"),
     (None, "Dieses Fenster ein/aus"),
 ];
 
@@ -124,12 +123,12 @@ fn hotkey_name(i: usize) -> &'static str {
 fn hotkey_slot(h: &mut crate::settings::Hotkeys, i: usize) -> &mut String {
     match i {
         0 => &mut h.price_check,
-        1 => &mut h.rune_rewards,
-        2 => &mut h.expedition,
-        3 => &mut h.ritual_loot,
-        4 => &mut h.reveal_mods,
-        5 => &mut h.instilling,
-        6 => &mut h.essences,
+        1 => &mut h.essences,
+        2 => &mut h.rune_rewards,
+        3 => &mut h.expedition,
+        4 => &mut h.ritual_loot,
+        5 => &mut h.reveal_mods,
+        6 => &mut h.instilling,
         _ => &mut h.dashboard,
     }
 }
@@ -732,7 +731,7 @@ impl App {
                         self.body_runes(ui);
                     }
                     Page::Essences => {
-                        page_header(ui, self.page.name(), &self.hk(|h| &h.essences), "Öffne im Spiel den Essence-Tab deiner Truhe und drücke den Hotkey: Auf der größten Stufe, die du von jeder Essence hast, steht ihr Marktwert pro Stück. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.essences), "Öffne in deiner Truhe einen Tab und drücke den Hotkey: Auf jedem handelbaren Item (Currency, Fragmente, Runen, Omens, Catalysts, Delirium …) steht sein Marktwert pro Stück. Im Essence-Tab nur auf der größten Stufe jeder Essence. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
                         self.body_essences(ui);
                     }
                     Page::Expedition => {
@@ -1194,7 +1193,7 @@ impl App {
                     }
                 });
                 ui.end_row();
-                ui.label("Gold ab").on_hover_text("Ritual-Belohnungen und Essence-Truhe: ab diesem Wert golden hervorheben");
+                ui.label("Gold ab").on_hover_text("Ritual-Belohnungen und Stash-Ninja: ab diesem Wert golden hervorheben");
                 ui.add(egui::DragValue::new(&mut self.draft.ritual_threshold_ex).range(0.0..=100000.0).speed(0.5).suffix(" ex"));
                 ui.end_row();
                 ui.label("Fensterpositionen");
@@ -2099,13 +2098,48 @@ impl App {
     }
 
     fn body_essences(&mut self, ui: &mut egui::Ui) {
-        if let Some((Err(e), _)) = &self.essences {
-            ui.label(RichText::new(e).color(BAD));
-            ui.label(theme::dim(format!("Tipp: Essence-Tab in der Truhe öffnen und {} drücken. Unten alle Essence-Preise.", self.sh.settings().hotkeys.essences)).small());
-            ui.add_space(6.0);
+        let mut cats: Vec<String> = Vec::new();
+        match &self.essences {
+            Some((Err(e), _)) => {
+                ui.label(RichText::new(e).color(BAD));
+                ui.label(theme::dim(format!("Tipp: Truhen-Tab öffnen und {} drücken.", self.sh.settings().hotkeys.essences)).small());
+                ui.add_space(6.0);
+            }
+            Some((Ok(scan), _)) => {
+                // what the last scan found, most valuable first
+                let mut found: Vec<&crate::economy::PriceEntry> = scan.cells.iter().filter_map(|c| c.item.as_ref()).collect();
+                found.sort_by(|a, b| b.div.total_cmp(&a.div));
+                found.dedup_by(|a, b| a.name == b.name);
+                for f in &found {
+                    if !cats.contains(&f.category) {
+                        cats.push(f.category.clone());
+                    }
+                }
+                theme::card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(format!("Im Tab erkannt: {} Items", found.len())).color(pal().gold));
+                    let eco = self.eco();
+                    egui::Grid::new("stash_found").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
+                        for f in found.iter().take(20) {
+                            ui.label(&f.name);
+                            ui.label(RichText::new(eco.as_ref().map_or(String::new(), |e| e.format(f.div))).color(pal().gold));
+                            ui.end_row();
+                        }
+                    });
+                    if found.len() > 20 {
+                        ui.label(theme::dim(format!("… und {} günstigere", found.len() - 20)).small());
+                    }
+                });
+                ui.add_space(6.0);
+            }
+            None => {}
         }
+        if cats.is_empty() {
+            cats.push("Currency".into());
+        }
+        let cats: Vec<&str> = cats.iter().map(String::as_str).collect();
         let mut search = std::mem::take(&mut self.search_essences);
-        self.price_table(ui, &["Essences"], &mut search, None);
+        self.price_table(ui, &cats, &mut search, None);
         self.search_essences = search;
     }
 

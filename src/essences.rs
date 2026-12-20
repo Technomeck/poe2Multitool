@@ -106,7 +106,7 @@ fn load_icons(eco: &EconomyData) -> HashMap<String, image::RgbaImage> {
 }
 
 /// How well the slot around (cx, cy) shows this icon: (correlation -1..1, contrast relative to the icon).
-fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32) -> (f32, f32) {
+pub fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32) -> (f32, f32) {
     let (mut n, mut sa, mut sb, mut saa, mut sbb, mut sab) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
     for (x, y, p) in icon.enumerate_pixels() {
         if p.0[3] < 140 {
