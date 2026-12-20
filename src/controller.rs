@@ -22,6 +22,7 @@ pub enum View {
     Reveal,
     Runes,
     Essences,
+    Expedition,
     Instill,
 }
 
@@ -35,6 +36,7 @@ impl View {
             View::Reveal => (460.0, 380.0),
             View::Runes => (440.0, 620.0),
             View::Essences => (440.0, 620.0),
+            View::Expedition => (480.0, 720.0),
             View::Instill => (520.0, 620.0),
         }
     }
@@ -47,6 +49,7 @@ impl View {
             View::Reveal => "Reveal Mods",
             View::Runes => "Rune Rewards",
             View::Essences => "Essences",
+            View::Expedition => "Expedition Help",
             View::Instill => "Instilling",
         }
     }
@@ -70,6 +73,7 @@ pub enum Msg {
     RuneGemPrice { scan: u64, gem: crate::runes::GemReward, price: Result<Option<f64>, String> },
     /// essence tab scan + the screen rectangle of the badge window
     Essences(Result<crate::essences::EssenceScan, String>, Rect),
+    Expedition(Result<crate::expedition::Scan, String>),
     Ritual(Result<crate::ritual::ScanResult, String>),
 
     #[allow(dead_code)] // status text for the Ritual/Rune screen scans
@@ -270,6 +274,7 @@ fn handle(sh: &Arc<Shared>, action: Action) {
         Action::RitualLoot => ritual_scan(sh),
         Action::RuneRewards => rune_scan(sh),
         Action::Essences => essence_scan(sh),
+        Action::Expedition => expedition_scan(sh),
         Action::RevealMods => reveal_scan(sh),
     }
 }
@@ -446,6 +451,38 @@ fn essence_scan(sh: &Arc<Shared>) {
             sh.show_placed(View::Essences, None, place);
         }
     }
+}
+
+/// F11: island rumours of the "Uncharted Waters" popup (F11 again = next spot, Esc closes).
+fn expedition_scan(sh: &Arc<Shared>) {
+    let (view, visible) = sh.current();
+    if visible && view != View::Dashboard {
+        win::hide(sh.hwnd);
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+    let game = win::game_window().and_then(win::client_rect).filter(|r| r.w > 0 && r.h > 0);
+    let res = game
+        .ok_or_else(|| "Path of Exile 2 wurde nicht gefunden".to_string())
+        .and_then(|g| crate::expedition::scan(&capture_game(sh, "expedition")?, (g.x, g.y)));
+    let mut place = None;
+    match (&res, game) {
+        (Ok(scan), Some(g)) => {
+            for h in &scan.hits {
+                log::info!("rumour '{}' -> {:?}", h.ocr, h.rumour.map(|r| r.text));
+            }
+            // beside the popup, unless the user has chosen a place
+            if !sh.rects.lock().unwrap().contains_key("Expedition") {
+                let scale = sh.settings.read().unwrap().overlay_scale.clamp(0.6, 2.0) * win::monitor_at(g.x + g.w / 2, g.y + g.h / 2).1;
+                let (w, h) = View::Expedition.size();
+                let x = crate::expedition::window_x(g, scan.center_x, (w * scale) as i32);
+                place = Some((x, g.y + (g.h - (h * scale) as i32).max(0) / 2));
+            }
+        }
+        (Err(e), _) => log::info!("expedition scan failed: {e}"),
+        _ => {}
+    }
+    sh.send(Msg::Expedition(res));
+    sh.show_placed(View::Expedition, None, place);
 }
 
 /// Gem rewards of a scan, each once, highest level first (those are the valuable ones).

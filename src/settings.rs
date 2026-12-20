@@ -38,6 +38,7 @@ pub struct Hotkeys {
     pub reveal_mods: String,
     pub rune_rewards: String,
     pub essences: String,
+    pub expedition: String,
     pub instilling: String,
     pub dashboard: String,
 }
@@ -50,6 +51,7 @@ impl Default for Hotkeys {
             reveal_mods: "F9".into(),
             rune_rewards: "F6".into(),
             essences: "F10".into(),
+            expedition: "F11".into(),
             instilling: "Ctrl+Shift+CapsLock".into(),
             dashboard: "Ctrl+Shift+F12".into(),
         }

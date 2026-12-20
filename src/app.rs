@@ -16,6 +16,7 @@ use eframe::egui::{self, Align, Color32, Layout, RichText, Sense, Stroke};
 use std::cell::RefCell;
 
 mod build_page;
+mod expedition_page;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -43,6 +44,7 @@ enum Page {
     Ritual,
     Runes,
     Essences,
+    Expedition,
     Reveal,
     Instill,
     Builds,
@@ -130,6 +132,7 @@ pub struct App {
     search_runes: String,
     essences: Option<(Result<crate::essences::EssenceScan, String>, win::Rect)>,
     search_essences: String,
+    expedition: Option<Result<crate::expedition::Scan, String>>,
     builds: build_page::BuildPage,
     search_instill: String,
     instill_by_emotion: bool,
@@ -231,6 +234,7 @@ impl App {
             search_runes: String::new(),
             essences: None,
             search_essences: String::new(),
+            expedition: None,
             builds: Default::default(),
             search_instill: String::new(),
             instill_by_emotion: false,
@@ -316,6 +320,7 @@ impl App {
                     }
                 }
                 Msg::Essences(r, rect) => self.essences = Some((r, rect)),
+                Msg::Expedition(r) => self.expedition = Some(r),
                 Msg::RitualProgress(d, t) => self.ritual_progress = Some((d, t)),
                 Msg::Ritual(r) => {
 
@@ -528,6 +533,7 @@ impl App {
                 View::Ritual => Page::Ritual,
                 View::Runes => Page::Runes,
                 View::Essences => Page::Essences,
+                View::Expedition => Page::Expedition,
                 View::Reveal => Page::Reveal,
                 View::Instill => Page::Instill,
                 View::Dashboard => Page::Overview,
@@ -573,6 +579,7 @@ impl App {
                     (Page::Reveal, "Reveal Mods"),
                     (Page::Runes, "Rune Rewards"),
                     (Page::Essences, "Essences"),
+                    (Page::Expedition, "Expedition Help"),
                     (Page::Instill, "Instilling"),
                     (Page::Builds, "Build-Vergleich"),
                 ];
@@ -607,6 +614,10 @@ impl App {
                     Page::Essences => {
                         page_header(ui, "Essences", &self.hk(|h| &h.essences), "Öffne im Spiel den Essence-Tab deiner Truhe und drücke den Hotkey: Auf der größten Stufe, die du von jeder Essence hast, steht ihr Marktwert pro Stück. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
                         self.body_essences(ui);
+                    }
+                    Page::Expedition => {
+                        page_header(ui, "Expedition Help", &self.hk(|h| &h.expedition), "Weltkarte öffnen, Maus auf einen unerforschten Punkt im Meer („Uncharted Waters“) halten und den Hotkey drücken: Du siehst, was hinter den Island Rumours steckt, ob sich das Logbook lohnt und welche Saga du benutzen oder verkaufen solltest.");
+                        self.body_expedition(ui, true);
                     }
                     Page::Reveal => {
                         page_header(ui, "Reveal Mods", &self.hk(|h| &h.reveal_mods), "Öffne im Spiel die Auswahl der drei aufgedeckten (desecrated) Modifier und drücke den Hotkey. Die Texte werden per Windows-Texterkennung gelesen und mit Tier angezeigt.");
@@ -859,6 +870,7 @@ impl App {
                 View::Ritual => self.body_ritual(ui),
                 View::Runes => self.body_runes(ui),
                 View::Essences => self.body_essences(ui),
+                View::Expedition => self.body_expedition(ui, false),
                 View::Reveal => self.body_reveal(ui),
                 View::Instill => self.body_instill(ui),
                 View::Dashboard => {}
@@ -928,6 +940,7 @@ impl App {
                     ("Reveal Mods", &s.hotkeys.reveal_mods, "Aufgedeckte Mods scannen"),
                     ("Rune Rewards", &s.hotkeys.rune_rewards, "Runen-Werte"),
                     ("Essences", &s.hotkeys.essences, "Essence-Tab in der Truhe bewerten"),
+                    ("Expedition Help", &s.hotkeys.expedition, "Island Rumours und Sagas bewerten"),
                     ("Instilling", &s.hotkeys.instilling, "Instilling-Rechner"),
                     ("Dashboard", &s.hotkeys.dashboard, "Dieses Fenster ein/aus"),
                 ];
@@ -1067,12 +1080,13 @@ impl App {
 
     /// One row per action: name, current keys, "Ändern" (records the next key press), "×" (off).
     fn hotkey_rows(&mut self, ui: &mut egui::Ui) {
-        const ROWS: [(&str, &str); 7] = [
+        const ROWS: [(&str, &str); 8] = [
             ("Price Check", "Maus über ein Item halten"),
             ("Ritual Loot", "Favours-Fenster bewerten"),
             ("Reveal Mods", "Aufgedeckte Mods scannen"),
             ("Rune Rewards", "Runen-Belohnungen bewerten"),
             ("Essences", "Essence-Tab in der Truhe bewerten"),
+            ("Expedition Help", "Island Rumours und Sagas bewerten"),
             ("Instilling", "Instilling-Rechner"),
             ("Dashboard", "Dieses Fenster ein/aus"),
         ];
@@ -1083,7 +1097,8 @@ impl App {
                 2 => &mut h.reveal_mods,
                 3 => &mut h.rune_rewards,
                 4 => &mut h.essences,
-                5 => &mut h.instilling,
+                5 => &mut h.expedition,
+                6 => &mut h.instilling,
                 _ => &mut h.dashboard,
             }
         }
@@ -2372,6 +2387,7 @@ fn apply_hotkeys(s: &Settings) -> Vec<String> {
             (Action::RevealMods, h.reveal_mods.as_str()),
             (Action::RuneRewards, h.rune_rewards.as_str()),
             (Action::Essences, h.essences.as_str()),
+            (Action::Expedition, h.expedition.as_str()),
             (Action::Instilling, h.instilling.as_str()),
             (Action::Dashboard, h.dashboard.as_str()),
         ],

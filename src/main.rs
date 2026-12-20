@@ -6,6 +6,7 @@ mod capture;
 mod controller;
 mod economy;
 mod essences;
+mod expedition;
 mod gamedata;
 mod hotkeys;
 mod http;
@@ -26,7 +27,7 @@ mod win;
 use eframe::egui;
 
 fn main() -> eframe::Result<()> {
-    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes|essences> <screenshot> <report.txt>
+    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes|essences|expedition> <screenshot> <report.txt>
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 5 && args[1] == "--test-scan" {
         let report = test_scan(&args[2], &args[3]).unwrap_or_else(|e| format!("FEHLER: {e}"));
@@ -100,6 +101,19 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
                 );
             }
         }
+        "expedition" => {
+            let r = expedition::scan(&img, (0, 0))?;
+            for l in &r.debug_lines {
+                let _ = writeln!(out, "  {l}");
+            }
+            for h in &r.hits {
+                let _ = writeln!(out, "{:?} -> {:?}", h.ocr, h.rumour.map(|r| (r.text, r.island, r.rating)));
+            }
+            let _ = writeln!(out, "logbook {:?}, {:?}", r.logbook, r.verdict());
+            for s in &expedition::SAGAS {
+                let _ = writeln!(out, "{}: {:?}", s.name, expedition::advice(s, &eco));
+            }
+        }
         "essences" => {
             let r = essences::scan(&img, (0, 0), &eco)?;
             for l in &r.debug_lines {
@@ -121,7 +135,7 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
                 }
             }
         }
-        _ => return Err("Art muss ritual, runes oder essences sein".into()),
+        _ => return Err("Art muss ritual, runes, essences oder expedition sein".into()),
     }
     Ok(out)
 }
