@@ -7,6 +7,7 @@
 
 use crate::capture::Image;
 use crate::economy::{EconomyData, PriceEntry};
+use crate::stash::{read_count, StashCell, StashScan, SLOT};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -19,9 +20,8 @@ const LEFT_X: [f32; 4] = [71.0, 125.5, 179.0, 236.5];
 const RIGHT_X: [f32; 4] = [431.0, 485.5, 539.0, 596.5];
 const MIDDLE_X: [f32; 2] = [307.5, 361.5];
 const MIDDLE_FIRST_ROW: usize = 7;
-/// Size of the drawn icon and of the slot around it.
+/// Size of the drawn icon.
 const ICON: f32 = 48.0;
-pub const SLOT: f32 = 52.0;
 
 const TIERS: [&str; 4] = ["Lesser Essence of ", "Essence of ", "Greater Essence of ", "Perfect Essence of "];
 const LEFT: [&str; 10] = ["the Body", "the Mind", "Enhancement", "Flames", "Insulation", "Ice", "Thawing", "Electricity", "Grounding", "Ruin"];
@@ -34,34 +34,6 @@ const N: u32 = 24;
 const MIN_MATCH: f32 = 0.6;
 /// Contrast compared with the original icon: ~0.2 for dimmed slots, ~1 for owned ones.
 const MIN_CONTRAST: f32 = 0.5;
-/// Fewer pieces than this traded: the price is only a rough guess.
-const THIN_MARKET: f64 = 20.0;
-
-#[derive(Clone, Debug)]
-pub struct EssenceCell {
-    pub name: String,
-    pub item: Option<PriceEntry>,
-    /// centre of the slot in screen pixels
-    pub x: i32,
-    pub y: i32,
-}
-
-impl EssenceCell {
-    /// Hardly traded, so the price can be far off.
-    pub fn rough(&self) -> bool {
-        self.item.as_ref().is_some_and(|i| i.div > 0.0 && i.volume / i.div < THIN_MARKET)
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct EssenceScan {
-    /// the biggest owned tier of every essence + owned special essences
-    pub cells: Vec<EssenceCell>,
-    /// slot size in screen pixels
-    pub slot: f32,
-    /// one line per slot (for the --test-scan report)
-    pub debug_lines: Vec<String>,
-}
 
 struct Slot {
     name: String,
@@ -106,7 +78,7 @@ fn load_icons(eco: &EconomyData) -> HashMap<String, image::RgbaImage> {
 }
 
 /// How well the slot around (cx, cy) shows this icon: (correlation -1..1, contrast relative to the icon).
-pub fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32) -> (f32, f32) {
+fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32) -> (f32, f32) {
     let (mut n, mut sa, mut sb, mut saa, mut sbb, mut sab) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
     for (x, y, p) in icon.enumerate_pixels() {
         if p.0[3] < 140 {
@@ -155,7 +127,7 @@ fn blue_background(img: &Image, cx: f32, cy: f32, s: f32) -> bool {
 }
 
 /// `img` = capture of the game client area, `origin` = its screen position.
-pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<EssenceScan, String> {
+pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<StashScan, String> {
     let s = img.h as f32 / REF_H;
     let icons = load_icons(eco);
     if icons.is_empty() {
@@ -163,7 +135,7 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<Essenc
     }
     let mut debug_lines = Vec::new();
     let (mut sum, mut compared) = (0f32, 0f32);
-    let mut cells = Vec::new();
+    let (mut cells, mut all) = (Vec::new(), Vec::new());
     for group in layout() {
         let mut biggest = None;
         for slot in group {
@@ -184,17 +156,14 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<Essenc
                 }
             };
             if owned {
-                biggest = Some(slot);
+                let count = read_count(img, cx + 2.0 * s, cy + 2.0 * s).map(|c| c.0);
+                debug_lines.push(format!("  {}x", count.map_or("?".into(), |c| c.to_string())));
+                let cell = StashCell::new(&slot.name, eco.find(&slot.name).cloned(), count, (cx, cy), origin);
+                all.push(cell.clone());
+                biggest = Some(cell);
             }
         }
-        if let Some(slot) = biggest {
-            cells.push(EssenceCell {
-                item: eco.find(&slot.name).cloned(),
-                name: slot.name,
-                x: origin.0 + (slot.x * s) as i32,
-                y: origin.1 + (slot.y * s) as i32,
-            });
-        }
+        cells.extend(biggest);
     }
     let fit = sum / f32::max(compared, 1.0);
     debug_lines.push(format!("average fit {fit:.2}"));
@@ -202,10 +171,7 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<Essenc
     if fit < MIN_MATCH {
         return Err("Essence-Tab nicht gefunden – ist er in deiner Truhe geöffnet?".into());
     }
-    if cells.is_empty() {
-        return Err("In diesem Tab liegen keine Essences".into());
-    }
-    Ok(EssenceScan { cells, slot: SLOT * s, debug_lines })
+    Ok(StashScan { cells, owned: all, slot: SLOT * 0.93 * s, page: "Essences".into(), tab: crate::stash::tab_name(img), debug_lines })
 }
 
 #[cfg(test)]

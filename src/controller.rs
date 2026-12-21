@@ -74,7 +74,7 @@ pub enum Msg {
     /// the price of a gem was looked up from the list of rewards
     GemLookedUp(Result<(), String>),
     /// essence tab scan + the screen rectangle of the badge window
-    Essences(Result<crate::essences::EssenceScan, String>, Rect),
+    Essences(Result<crate::stash::StashScan, String>, Rect),
     Expedition(Result<crate::expedition::Scan, String>),
     Ritual(Result<crate::ritual::ScanResult, String>),
 
@@ -377,7 +377,7 @@ const ESSENCE_PANEL: [f32; 4] = [40.0, 140.0, 585.0, 610.0];
 
 /// Removes the badges as soon as their game panel is closed (or covered completely). If the list in the
 /// rune panel changes (scrolled, rune chosen), its rewards are read again.
-fn watch_panel(sh: &Arc<Shared>, view: View, game: Rect, img: &capture::Image) {
+fn watch_panel(sh: &Arc<Shared>, view: View, game: Rect, img: &capture::Image, stash: Option<&crate::stash::StashScan>) {
     use std::sync::atomic::{AtomicU64, Ordering};
     static LATEST: AtomicU64 = AtomicU64::new(0);
     let id = LATEST.fetch_add(1, Ordering::Relaxed) + 1;
@@ -385,10 +385,18 @@ fn watch_panel(sh: &Arc<Shared>, view: View, game: Rect, img: &capture::Image) {
     let [x, y, w, h] = (if view == View::Runes { RUNE_PANEL } else { ESSENCE_PANEL }).map(|v| (v * s) as i32);
     let area = Rect { x: game.x + x, y: game.y + y, w, h };
     let panel = crate::watch::Panel::new(img.crop(x as u32, y as u32, w as u32, h as u32));
+    // the stash: also the items below the badges and the name of the tab
+    let [sx, sy, sw, sh_] = [0.0, 85.0, 660.0, 690.0].map(|v| (v * s) as i32);
+    let whole = Rect { x: game.x + sx, y: game.y + sy, w: sw, h: sh_ };
+    let stash = stash.map(|scan| {
+        let cells: Vec<(i32, i32)> = scan.cells.iter().map(|c| (c.x - whole.x, c.y - whole.y)).collect();
+        (crate::watch::Items::new(img.crop(sx as u32, sy as u32, sw as u32, sh_ as u32), &cells, s), scan.tab.clone())
+    });
     let sh = sh.clone();
     std::thread::spawn(move || {
         let (mut read, mut before) = (None, None::<crate::watch::Panel>);
         let mut misses = 0;
+        let (mut other, mut round) = (0, 0u32);
         loop {
             std::thread::sleep(std::time::Duration::from_millis(150));
             if LATEST.load(Ordering::Relaxed) != id || sh.current() != (view, true) {
@@ -410,6 +418,29 @@ fn watch_panel(sh: &Arc<Shared>, view: View, game: Rect, img: &capture::Image) {
                 continue;
             }
             misses = 0;
+            if let Some((items, tab)) = &stash {
+                round += 1;
+                let Ok(now) = capture::capture(whole) else { continue };
+                // reading the name takes longer: twice a second is enough
+                let renamed = || {
+                    let Some(tab) = tab.as_ref().filter(|_| round % 3 == 0) else { return false };
+                    let mut bar = capture::Image { w: now.w, h: (s * 1080.0) as u32, bgra: vec![0; (sy as u32 * now.w * 4) as usize] };
+                    bar.bgra.extend(&now.bgra);
+                    bar.bgra.resize((bar.w * bar.h * 4) as usize, 0);
+                    crate::stash::tab_name(&bar).is_some_and(|name| crate::gamedata::similarity(&name.to_lowercase(), &tab.to_lowercase()) < 0.7)
+                };
+                if items.replaced(&now) || renamed() {
+                    other += 1;
+                } else if round % 3 == 0 {
+                    other = 0;
+                }
+                if other >= 2 {
+                    log::info!("another stash tab, badges removed");
+                    sh.hide();
+                    return;
+                }
+                continue;
+            }
             if view != View::Runes {
                 continue;
             }
@@ -477,7 +508,7 @@ fn rune_scan(sh: &Arc<Shared>) {
                 log::info!("  {}x '{}' -> {:?} = {:?} div", r.qty, r.ocr_name, r.item.as_ref().map(|i| &i.name), r.value_div);
             }
             show_runes(sh, scan, game);
-            watch_panel(sh, View::Runes, game, &img);
+            watch_panel(sh, View::Runes, game, &img, None);
         }
         Err(e) => {
             log::info!("rune scan failed: {e}");
@@ -502,7 +533,7 @@ fn essence_scan(sh: &Arc<Shared>) {
         std::thread::sleep(std::time::Duration::from_millis(80));
     }
     let game = win::game_window().and_then(win::client_rect).filter(|r| r.w > 0 && r.h > 0);
-    let res = (|| -> Result<(crate::essences::EssenceScan, Rect, Rect, capture::Image), String> {
+    let res = (|| -> Result<(crate::stash::StashScan, Rect, Rect, capture::Image), String> {
         let game = game.ok_or("Path of Exile 2 wurde nicht gefunden")?;
         let img = capture_game(sh, "stash")?;
         let eco = sh.economy.get().ok_or("Preisdaten werden noch geladen – gleich nochmal versuchen")?;
@@ -513,23 +544,30 @@ fn essence_scan(sh: &Arc<Shared>) {
                 crate::stash::scan(&img, (game.x, game.y), &eco)?
             }
         };
-        // just big enough for all badges
-        let half = (scan.slot * 0.6) as i32;
-        let (xs, ys) = (|| scan.cells.iter().map(|c| c.x), || scan.cells.iter().map(|c| c.y));
-        let (x, y) = (xs().min().unwrap_or(0) - half, ys().min().unwrap_or(0) - half);
-        let rect = Rect { x, y, w: xs().max().unwrap_or(0) + half - x, h: ys().max().unwrap_or(0) + half - y };
+        let league = sh.settings().league;
+        let mut values = crate::stash::load_values(&league);
+        crate::stash::remember(&mut values, &scan, crate::http::now_secs());
+        crate::stash::save_values(&league, &values);
+        if scan.cells.is_empty() {
+            return Err(match (&scan.tab, scan.page.as_str()) {
+                (Some(tab), "") => format!("Im Tab „{tab}“ liegt nichts, was man stapelweise handelt."),
+                (None, "") => "Kein Truhen-Tab gefunden, oder es liegt nichts darin, was man stapelweise handelt.".into(),
+                (_, page) => format!("Hier ({page}) liegt gerade nichts mit Marktpreis."),
+            });
+        }
+        let rect = stash_rect(&scan, game);
         Ok((scan, rect, game, img))
     })();
     match res {
         Ok((scan, rect, game, img)) => {
             for c in &scan.cells {
-                log::info!("  {} = {:?} div", c.name, c.item.as_ref().map(|i| i.div));
+                log::info!("  {:?}x {} = {:?} div", c.count, c.name, c.item.as_ref().map(|i| i.div));
             }
-            sh.send(Msg::Essences(Ok(scan), rect));
+            sh.send(Msg::Essences(Ok(scan.clone()), rect));
             sh.show_rect(View::Essences, rect);
             // the badges lie on top of the items: the stash must stay usable
             win::set_click_through(sh.hwnd, true);
-            watch_panel(sh, View::Essences, game, &img);
+            watch_panel(sh, View::Essences, game, &img, Some(&scan));
         }
         Err(e) => {
             log::info!("stash scan failed: {e}");
@@ -539,6 +577,18 @@ fn essence_scan(sh: &Arc<Shared>) {
             sh.show_placed(View::Essences, None, place);
         }
     }
+}
+
+/// Window over the stash: just big enough for all badges and the value of the whole tab below the panel.
+fn stash_rect(scan: &crate::stash::StashScan, game: Rect) -> Rect {
+    let half = (scan.slot * 0.6) as i32;
+    let (xs, ys) = (|| scan.cells.iter().map(|c| c.x), || scan.cells.iter().map(|c| c.y));
+    let s = game.h as f32 / 1080.0;
+    let x = (xs().min().unwrap_or(0) - half).min(game.x + (30.0 * s) as i32);
+    let y = ys().min().unwrap_or(0) - half;
+    let right = (xs().max().unwrap_or(0) + half).max(game.x + (260.0 * s) as i32);
+    let bottom = (ys().max().unwrap_or(0) + half).max(game.y + (820.0 * s) as i32);
+    Rect { x, y, w: right - x, h: bottom - y }
 }
 
 /// F11: island rumours of the "Uncharted Waters" popup (F11 again = next spot, Esc closes).

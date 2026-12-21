@@ -62,6 +62,46 @@ impl Panel {
     }
 }
 
+/// The items below the badges: another tab or another page of the same tab shows other items there.
+pub struct Items {
+    img: Image,
+    /// top left corner and size of the visible part of every item (above its badge)
+    parts: Vec<(u32, u32, u32, u32)>,
+}
+
+/// Average difference per colour channel from which an item counts as changed (hovering lights it up a little).
+const OTHER_ITEM: u32 = 14;
+/// Share of the items that has to change; a tooltip covers some, but never the item under the mouse.
+const MOST: f32 = 0.9;
+
+impl Items {
+    /// `cells` = centres of the slots in `img`, `s` = scale against 1080p.
+    pub fn new(img: Image, cells: &[(i32, i32)], s: f32) -> Self {
+        let px = |v: f32| (v * s) as i32;
+        let parts = cells
+            .iter()
+            .map(|(x, y)| ((x - px(22.0)).max(0) as u32, (y - px(22.0)).max(0) as u32, px(44.0) as u32, px(28.0) as u32))
+            .filter(|(x, y, w, h)| x + w <= img.w && y + h <= img.h)
+            .collect();
+        Self { img, parts }
+    }
+
+    pub fn replaced(&self, now: &Image) -> bool {
+        if self.parts.is_empty() || (now.w, now.h) != (self.img.w, self.img.h) {
+            return false;
+        }
+        let changed = self.parts.iter().filter(|&&(x, y, w, h)| {
+            let mut diff = 0;
+            for yy in y..y + h {
+                let row = ((yy * now.w + x) * 4) as usize..((yy * now.w + x + w) * 4) as usize;
+                diff += row.map(|i| now.bgra[i].abs_diff(self.img.bgra[i]) as u32).sum::<u32>();
+            }
+            diff > OTHER_ITEM * 3 * w * h
+        });
+        changed.count() as f32 >= MOST * self.parts.len() as f32
+    }
+}
+
 /// Calls `f` with the byte offset of every pixel of a tile.
 fn for_tile(img: &Image, x: u32, y: u32, mut f: impl FnMut(usize)) {
     for yy in y..y + TILE {

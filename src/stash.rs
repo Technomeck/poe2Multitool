@@ -1,71 +1,164 @@
-//! Stash-Ninja: market value of everything stackable in an open stash tab (currency, fragments, runes,
-//! omens, catalysts, …), without knowing the tab's layout.
+//! Stash-Ninja: market value of the stackable items in the open stash tab, and what each tab was worth
+//! when it was last looked at.
 //!
-//! Items you own are drawn bright, empty slots only as a dark silhouette. So: find bright spots of
-//! about an item's size, then compare each with the official icons of all stackable items (first
-//! roughly against all of them, then exactly against the best few, at slightly different places
-//! and sizes). The essence tab has its own, exact scan (`essences.rs`); this one is for all other tabs.
+//! The special tabs (currency, runes, catalysts, ...) have a fixed place for every item, so the place says
+//! which item it is (`stash_slots.txt`). That matters: "Exalted Orb", "Greater Exalted Orb" and "Perfect
+//! Exalted Orb" have the same icon. The icons, which empty slots show dimmed, only tell which tab is open
+//! and what is owned. In normal tabs every cell is looked at on its own: only tradable stackable items show
+//! a stack size in the top left corner, so rings, flasks or belts are never taken for currency.
+//! The essence tab has its own scan (`essences.rs`).
 
 use crate::capture::Image;
 use crate::economy::{EconomyData, PriceEntry};
-use crate::essences::{EssenceCell, EssenceScan};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, LazyLock, Mutex};
 
-/// Geometry on a 1920x1080 screenshot (scales with the game height).
+/// All geometry is measured on a 1920x1080 screenshot and scales with the game height.
 const REF_H: f32 = 1080.0;
-/// The stash panel (left side of the screen), below the tab names.
-const PANEL: [f32; 4] = [14.0, 128.0, 650.0, 880.0];
-/// Bright-spot grid cell.
-const CELL: f32 = 4.0;
-/// Sizes an icon can be drawn at (special tabs and the normal grid).
-const SIZES: [f32; 6] = [40.0, 44.0, 48.0, 52.0, 56.0, 60.0];
-/// Categories with their own icons (uncut gems all look the same, uniques are not stackable).
-const CATEGORIES: [&str; 13] =
-    ["Currency", "Fragments", "Abyss", "Essences", "SoulCores", "Idols", "Runes", "Ritual", "Expedition", "Delirium", "Breach", "Verisium", "LineageSupportGems"];
-
-/// Rough comparison resolution (all icons) and exact one (the best few).
-const COARSE: usize = 12;
-const FINE: u32 = 24;
-const SHORTLIST: usize = 10;
-/// Masked correlation needed for a match, and contrast compared with the icon (dimmed = empty slot).
-/// Below SURE_FIT the icon must also fit clearly better than any other one (measured on 17 captures:
-/// real matches from 0.68 with a lead of 0.05, wrong ones up to 0.69: a slot button of the breach tab).
-/// The essence tab, where the weakest real matches were, has its own scan.
-const MIN_FIT: f32 = 0.70;
-const SURE_FIT: f32 = 0.74;
-const MIN_LEAD: f32 = 0.04;
+/// Size of a drawn icon and of the slot around it.
+const ICON: f32 = 52.0;
+pub const SLOT: f32 = 56.0;
+/// Cells of a normal stash tab: centre of the first one, distance, number per row and column.
+const GRID: (f32, f32, f32, usize) = (44.0, 152.7, 52.6, 12);
+/// Icons are compared at this resolution.
+const N: u32 = 40;
+/// Correlation of an icon at its exact place: real items 0.78 to 0.98, any other item up to 0.72.
+const MIN_FIT: f32 = 0.78;
+/// Average over all slots of a special tab: ~0.9 for the open one.
+const MIN_PAGE: f32 = 0.7;
+/// Contrast compared with the icon: ~0.2 for dimmed (empty) slots, ~1 for owned items.
 const MIN_CONTRAST: f32 = 0.5;
+/// Everything that stacks and is traded in bulk.
+const CATEGORIES: [&str; 12] =
+    ["Currency", "Fragments", "Abyss", "Essences", "SoulCores", "Idols", "Runes", "Ritual", "Expedition", "Delirium", "Breach", "Verisium"];
+/// Fewer pieces than this traded: the price is only a rough guess.
+const THIN_MARKET: f64 = 20.0;
 
-struct Icon {
-    entry: PriceEntry,
-    /// zero mean, unit length, icon drawn on a dark slot background (COARSE x COARSE x RGB)
-    coarse: Vec<f32>,
-    fine: image::RgbaImage,
+#[derive(Clone, Debug)]
+pub struct StashCell {
+    pub name: String,
+    pub item: Option<PriceEntry>,
+    /// stack size; None = not readable
+    pub count: Option<u32>,
+    /// the price can be off: hardly traded, or it is not certain which of two similar items this is
+    pub rough: bool,
+    /// centre of the slot in screen pixels
+    pub x: i32,
+    pub y: i32,
 }
 
-/// The slot background the icons are drawn on (dark brown).
-const SLOT_BG: [f32; 3] = [24.0, 21.0, 19.0];
+impl StashCell {
+    pub fn new(name: &str, item: Option<PriceEntry>, count: Option<u32>, at: (f32, f32), origin: (i32, i32)) -> Self {
+        let rough = item.as_ref().is_some_and(|i| i.div > 0.0 && i.volume / i.div < THIN_MARKET);
+        StashCell { name: name.into(), item, count, rough, x: origin.0 + at.0 as i32, y: origin.1 + at.1 as i32 }
+    }
 
-fn normalise(v: &mut [f32]) -> bool {
-    let mean = v.iter().sum::<f32>() / v.len() as f32;
-    let mut len = 0.0;
-    for x in v.iter_mut() {
-        *x -= mean;
-        len += *x * *x;
+    /// Value of the whole stack in divines.
+    pub fn value(&self) -> f64 {
+        self.item.as_ref().map_or(0.0, |i| i.div) * self.count.unwrap_or(1) as f64
     }
-    if len < 1.0 {
-        return false;
-    }
-    let inv = 1.0 / len.sqrt();
-    v.iter_mut().for_each(|x| *x *= inv);
-    true
 }
 
-/// Decoded icons, kept while the prices stay the same (decoding ~600 icons takes a moment).
-fn icons(eco: &EconomyData) -> std::sync::Arc<Vec<Icon>> {
-    static CACHE: Mutex<Option<(String, std::sync::Arc<Vec<Icon>>)>> = Mutex::new(None);
+#[derive(Clone, Debug, Default)]
+pub struct StashScan {
+    /// items that get a badge
+    pub cells: Vec<StashCell>,
+    /// everything owned, for the value of the tab (the essence tab has more than badges)
+    pub owned: Vec<StashCell>,
+    /// slot size in screen pixels
+    pub slot: f32,
+    /// what kind of special tab this is ("Currency"), empty for normal tabs
+    pub page: String,
+    /// the player's name of the tab
+    pub tab: Option<String>,
+    /// for the --test-scan report
+    pub debug_lines: Vec<String>,
+}
+
+impl StashScan {
+    pub fn total(&self) -> f64 {
+        self.owned.iter().map(StashCell::value).sum::<f64>().max(0.0)
+    }
+}
+
+// ------------------------------------------------------------------ comparing icons
+
+/// Colour (R, G, B) at a place between pixels.
+fn sample(img: &Image, x: f32, y: f32) -> [f32; 3] {
+    let (x, y) = ((x - 0.5).clamp(0.0, img.w as f32 - 2.0), (y - 0.5).clamp(0.0, img.h as f32 - 2.0));
+    let (x0, y0) = (x as u32, y as u32);
+    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+    let p = |x: u32, y: u32, c: usize| img.bgra[((y * img.w + x) * 4) as usize + 2 - c] as f32;
+    std::array::from_fn(|c| {
+        (p(x0, y0, c) * (1.0 - fx) + p(x0 + 1, y0, c) * fx) * (1.0 - fy) + (p(x0, y0 + 1, c) * (1.0 - fx) + p(x0 + 1, y0 + 1, c) * fx) * fy
+    })
+}
+
+/// Writing on top of an icon, left out of the comparison.
+#[derive(Clone, Copy)]
+struct Text {
+    /// part of the width covered by the stack size at the top
+    count: f32,
+    /// a level like "XVIII" at the bottom right
+    level: bool,
+}
+
+const COUNT: Text = Text { count: 0.45, level: false };
+
+/// How well the icon is drawn at (cx, cy): (correlation, contrast relative to the icon).
+/// `step` > 1 = only every n-th pixel.
+fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, text: Text, step: usize) -> (f32, f32) {
+    let (mut n, mut sa, mut sb, mut saa, mut sbb, mut sab) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+    for y in (0..N).step_by(step) {
+        for x in (0..N).step_by(step) {
+            let p = icon.get_pixel(x, y).0;
+            let (u, v) = ((x as f32 + 0.5) / N as f32, (y as f32 + 0.5) / N as f32);
+            if p[3] <= 140 || (u < text.count && v < 0.32) || (text.level && u > 0.32 && (0.55..0.9).contains(&v)) {
+                continue;
+            }
+            let q = sample(img, cx + (u - 0.5) * size, cy + (v - 0.5) * size);
+            for c in 0..3 {
+                let (a, b) = (p[c] as f64, q[c] as f64);
+                n += 1.0;
+                sa += a;
+                sb += b;
+                saa += a * a;
+                sbb += b * b;
+                sab += a * b;
+            }
+        }
+    }
+    if n < 30.0 {
+        return (0.0, 0.0);
+    }
+    let (va, vb, cov) = (saa - sa * sa / n, sbb - sb * sb / n, sab - sa * sb / n);
+    if va < 1.0 || vb < 1.0 {
+        return (0.0, 0.0);
+    }
+    ((cov / (va * vb).sqrt()) as f32, (cov / va) as f32)
+}
+
+/// Best of the places up to 2 px around (cx, cy).
+fn compare_near(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, text: Text, s: f32) -> (f32, f32) {
+    let mut best = (0.0, 0.0);
+    for dy in -2..=2 {
+        for dx in -2..=2 {
+            let r = compare(img, icon, cx + dx as f32 * s, cy + dy as f32 * s, size, text, 1);
+            if r.0 > best.0 {
+                best = r;
+            }
+        }
+    }
+    best
+}
+
+/// Decoded icons by address, kept in memory (several items can share one).
+type Icons = HashMap<String, image::RgbaImage>;
+
+fn icons(eco: &EconomyData) -> Arc<Icons> {
+    static CACHE: Mutex<Option<(String, Arc<Icons>)>> = Mutex::new(None);
     let key = format!("{}|{}", eco.league, eco.items.len());
     let mut cache = CACHE.lock().unwrap();
     if let Some((k, v)) = cache.as_ref() {
@@ -73,328 +166,398 @@ fn icons(eco: &EconomyData) -> std::sync::Arc<Vec<Icon>> {
             return v.clone();
         }
     }
-    let v = std::sync::Arc::new(load_icons(eco));
-    *cache = Some((key, v.clone()));
-    v
-}
-
-fn load_icons(eco: &EconomyData) -> Vec<Icon> {
-    let items: Vec<&PriceEntry> = CATEGORIES.iter().flat_map(|c| eco.in_category(c)).collect();
+    let mut urls: Vec<&str> = CATEGORIES.iter().chain(&["UncutGems"]).flat_map(|c| eco.in_category(c)).map(|e| e.icon.as_str()).collect();
+    urls.sort();
+    urls.dedup();
     let next = AtomicUsize::new(0);
-    let out = Mutex::new(Vec::new());
+    let out = Mutex::new(HashMap::new());
     std::thread::scope(|s| {
-        for _ in 0..6 {
+        for _ in 0..8 {
             s.spawn(|| {
-                while let Some(e) = items.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let Some(img) = crate::icons::icon_bytes(&e.icon).and_then(|b| image::load_from_memory(&b).ok()) else { continue };
-                    let rgba = img.to_rgba8();
-                    let small = image::imageops::resize(&rgba, COARSE as u32, COARSE as u32, image::imageops::FilterType::Triangle);
-                    let mut coarse = Vec::with_capacity(COARSE * COARSE * 3);
-                    for p in small.pixels() {
-                        let a = p.0[3] as f32 / 255.0;
-                        for c in 0..3 {
-                            coarse.push(p.0[c] as f32 * a + SLOT_BG[c] * (1.0 - a));
-                        }
-                    }
-                    if !normalise(&mut coarse) {
-                        continue;
-                    }
-                    let fine = image::imageops::resize(&rgba, FINE, FINE, image::imageops::FilterType::Triangle);
-                    out.lock().unwrap().push(Icon { entry: (*e).clone(), coarse, fine });
+                while let Some(url) = urls.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let Some(img) = crate::icons::icon_bytes(url).and_then(|b| image::load_from_memory(&b).ok()) else { continue };
+                    let small = image::imageops::resize(&img.to_rgba8(), N, N, image::imageops::FilterType::Triangle);
+                    out.lock().unwrap().insert(url.to_string(), small);
                 }
             });
         }
     });
-    out.into_inner().unwrap()
+    let v = Arc::new(out.into_inner().unwrap());
+    *cache = Some((key, v.clone()));
+    v
 }
 
-/// Brightness of a pixel (max of R, G, B).
-fn value(img: &Image, x: u32, y: u32) -> u8 {
-    let i = ((y * img.w + x) * 4) as usize;
-    img.bgra[i].max(img.bgra[i + 1]).max(img.bgra[i + 2])
+// ------------------------------------------------------------------ reading the stack size
+
+struct Digit {
+    value: u32,
+    w: usize,
+    h: usize,
+    /// brightness, zero mean and unit length
+    px: Vec<f32>,
 }
 
-/// Bright spots in the panel: (centre x, centre y, width, height) in pixels.
-fn spots(img: &Image, s: f32) -> Vec<(f32, f32, f32, f32)> {
-    let [x0, y0, x1, y1] = PANEL.map(|v| v * s);
-    let (x0, y0) = (x0.max(0.0) as u32, y0.max(0.0) as u32);
-    let (x1, y1) = ((x1 as u32).min(img.w), (y1 as u32).min(img.h));
-    if x1 <= x0 + 8 || y1 <= y0 + 8 {
-        return Vec::new();
-    }
-    let cell = (CELL * s).round().max(2.0) as u32;
-    let (gw, gh) = ((x1 - x0) / cell, (y1 - y0) / cell);
-    let mut on = vec![false; (gw * gh) as usize];
-    for gy in 0..gh {
-        for gx in 0..gw {
-            let mut bright = 0;
-            for y in 0..cell {
-                for x in 0..cell {
-                    if value(img, x0 + gx * cell + x, y0 + gy * cell + y) >= 105 {
-                        bright += 1;
-                    }
-                }
-            }
-            on[(gy * gw + gx) as usize] = bright * 4 >= cell * cell;
-        }
-    }
-    // join parts of one icon: grow by one cell, then label
-    let mut grown = on.clone();
-    for gy in 0..gh as i32 {
-        for gx in 0..gw as i32 {
-            if on[(gy * gw as i32 + gx) as usize] {
-                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                    let (nx, ny) = (gx + dx, gy + dy);
-                    if nx >= 0 && ny >= 0 && nx < gw as i32 && ny < gh as i32 {
-                        grown[(ny * gw as i32 + nx) as usize] = true;
-                    }
-                }
-            }
-        }
-    }
-    let mut seen = vec![false; grown.len()];
+fn normalise(v: &mut [f32]) {
+    let mean = v.iter().sum::<f32>() / v.len() as f32;
+    let len = v.iter().map(|x| (x - mean) * (x - mean)).sum::<f32>().sqrt().max(1.0);
+    v.iter_mut().for_each(|x| *x = (*x - mean) / len);
+}
+
+static DIGITS: LazyLock<Vec<Digit>> = LazyLock::new(|| {
+    let mut lines = include_str!("stash_digits.txt").lines().filter(|l| !l.starts_with('#'));
     let mut out = Vec::new();
-    for start in 0..grown.len() {
-        if !grown[start] || seen[start] {
-            continue;
-        }
-        let (mut minx, mut miny, mut maxx, mut maxy) = (u32::MAX, u32::MAX, 0, 0);
-        let mut stack = vec![start];
-        seen[start] = true;
-        while let Some(i) = stack.pop() {
-            let (gx, gy) = (i as u32 % gw, i as u32 / gw);
-            // the bounding box only counts really bright cells (not the grown border)
-            if on[i] {
-                minx = minx.min(gx);
-                miny = miny.min(gy);
-                maxx = maxx.max(gx);
-                maxy = maxy.max(gy);
-            }
-            for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
-                let (nx, ny) = (gx as i32 + dx, gy as i32 + dy);
-                if nx < 0 || ny < 0 || nx >= gw as i32 || ny >= gh as i32 {
-                    continue;
-                }
-                let j = (ny as u32 * gw + nx as u32) as usize;
-                if grown[j] && !seen[j] {
-                    seen[j] = true;
-                    stack.push(j);
-                }
-            }
-        }
-        if maxx < minx {
-            continue;
-        }
-        let w = ((maxx - minx + 1) * cell) as f32;
-        let h = ((maxy - miny + 1) * cell) as f32;
-        let cx = x0 as f32 + (minx * cell) as f32 + w / 2.0;
-        let cy = y0 as f32 + (miny * cell) as f32 + h / 2.0;
-        out.push((cx, cy, w, h));
+    while let Some(head) = lines.next() {
+        let n: Vec<usize> = head.split(' ').filter_map(|v| v.parse().ok()).collect();
+        let (w, h) = (n[1], n[2]);
+        let mut px: Vec<f32> =
+            lines.by_ref().take(h).flat_map(|l| (0..w).map(move |x| u8::from_str_radix(&l[x * 2..x * 2 + 2], 16).unwrap_or(0) as f32)).collect();
+        normalise(&mut px);
+        out.push(Digit { value: n[0] as u32, w, h, px });
     }
     out
-}
+});
 
-/// The square around (cx, cy) as a normalised COARSE x COARSE x RGB vector (box averages).
-fn patch(img: &Image, cx: f32, cy: f32, size: f32) -> Option<Vec<f32>> {
-    let step = size / COARSE as f32;
-    let (left, top) = (cx - size / 2.0, cy - size / 2.0);
-    if left < 0.0 || top < 0.0 || left + size >= img.w as f32 || top + size >= img.h as f32 {
-        return None;
-    }
-    let mut v = Vec::with_capacity(COARSE * COARSE * 3);
-    let n = (step.max(1.0) as u32).max(1);
-    for gy in 0..COARSE {
-        for gx in 0..COARSE {
-            let (px, py) = ((left + gx as f32 * step) as u32, (top + gy as f32 * step) as u32);
-            let mut sum = [0u32; 3];
-            for y in 0..n {
-                for x in 0..n {
-                    let i = (((py + y) * img.w + px + x) * 4) as usize;
-                    sum[0] += img.bgra[i + 2] as u32;
-                    sum[1] += img.bgra[i + 1] as u32;
-                    sum[2] += img.bgra[i] as u32;
-                }
-            }
-            v.extend(sum.map(|c| c as f32 / (n * n) as f32));
+/// Similarity a digit needs, and how bright its strokes have to be (dimmed icons have no numbers).
+const MIN_DIGIT: f32 = 0.8;
+
+/// The white stack size in the top left corner of the slot around (cx, cy): (number, its right end in
+/// 1080p pixels from the centre).
+pub fn read_count(img: &Image, cx: f32, cy: f32) -> Option<(u32, f32)> {
+    const W: usize = 48;
+    const H: usize = 24;
+    let s = img.h as f32 / REF_H;
+    // the darkest channel: white text stays bright, coloured icons do not
+    let mut light = [0f32; W * H];
+    // text is drawn on whole pixels: reading between them would blur it
+    let (left, top) = ((cx - 27.0 * s).round() + 0.5, (cy - 26.0 * s).round() + 0.5);
+    for y in 0..H {
+        for x in 0..W {
+            let p = sample(img, left + x as f32 * s, top + y as f32 * s);
+            light[y * W + x] = p[0].min(p[1]).min(p[2]);
         }
     }
-    normalise(&mut v).then_some(v)
+    let score = |d: &Digit, x0: usize, y0: usize| -> f32 {
+        if x0 + d.w > W || y0 + d.h > H {
+            return 0.0;
+        }
+        let mut v = [0f32; 13 * 16];
+        let v = &mut v[..d.w * d.h];
+        for y in 0..d.h {
+            v[y * d.w..(y + 1) * d.w].copy_from_slice(&light[(y0 + y) * W + x0..(y0 + y) * W + x0 + d.w]);
+        }
+        if v.iter().copied().fold(0.0, f32::max) < 180.0 {
+            return 0.0;
+        }
+        normalise(v);
+        v.iter().zip(&d.px).map(|(a, b)| a * b).sum()
+    };
+    let find = |xs: std::ops::RangeInclusive<usize>, ys: std::ops::RangeInclusive<usize>| {
+        let mut best: Option<(f32, u32, usize, usize)> = None;
+        for d in DIGITS.iter() {
+            for x in xs.clone() {
+                for y in ys.clone() {
+                    let q = score(d, x, y);
+                    if q >= MIN_DIGIT && best.map_or(true, |b| q > b.0) {
+                        best = Some((q, d.value, x + d.w, y));
+                    }
+                }
+            }
+        }
+        best
+    };
+    // digits start 6 to 8 px from the left edge (one less with the margin of the templates)
+    let (_, mut number, mut end, mut top) = find(4..=10, 2..=8)?;
+    for _ in 0..4 {
+        // the margins of two neighbours overlap
+        let Some((_, d, e, y)) = find(end.saturating_sub(3)..=end + 1, top.saturating_sub(2)..=top + 2) else { break };
+        number = number * 10 + d;
+        end = e;
+        top = y;
+    }
+    (number > 0).then_some((number, end as f32 - 27.0))
 }
 
-fn dot(a: &[f32], b: &[f32]) -> f32 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
+/// What a stack size ending at `end` covers.
+fn covered(end: f32) -> Text {
+    Text { count: ((end + 1.0) / ICON + 0.5).max(0.45), ..COUNT }
 }
 
-#[derive(Clone)]
-struct Hit {
-    icon: usize,
+// ------------------------------------------------------------------ special tabs
+
+struct Slot {
     x: f32,
     y: f32,
-    size: f32,
-    /// correlation minus a penalty for a different colour (icons of one kind often differ only in colour)
-    fit: f32,
-    contrast: f32,
-    /// best fit of any other icon at this spot (a real match stands out)
-    second: f32,
+    big: bool,
+    /// None = any item; two names = same icon
+    names: Vec<&'static str>,
 }
 
-/// Like `essences::compare`, plus how different the average colours are (0 = same hue).
-fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32) -> (f32, f32, f32) {
-    let (fit, contrast) = crate::essences::compare(img, icon, cx, cy, size);
-    let (mut a, mut b) = ([0f32; 3], [0f32; 3]);
-    let n = icon.width() as f32;
-    for (x, y, p) in icon.enumerate_pixels() {
-        if p.0[3] < 140 {
+static PAGES: LazyLock<Vec<(&'static str, Vec<Slot>)>> = LazyLock::new(|| {
+    let mut pages: Vec<(&str, Vec<Slot>)> = Vec::new();
+    for line in include_str!("stash_slots.txt").lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+        if let Some(title) = line.strip_prefix('@') {
+            pages.push((title, Vec::new()));
             continue;
         }
-        let px = (cx - size / 2.0 + (x as f32 + 0.5) * size / n) as u32;
-        let py = (cy - size / 2.0 + (y as f32 + 0.5) * size / n) as u32;
-        if px >= img.w || py >= img.h {
-            return (0.0, 0.0, 1.0);
-        }
-        let i = ((py * img.w + px) * 4) as usize;
-        for c in 0..3 {
-            a[c] += p.0[c] as f32;
-            b[c] += img.bgra[i + 2 - c] as f32;
+        let mut parts = line.splitn(3, ' ');
+        let mut num = || parts.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+        let (x, y) = (num(), num());
+        let name = parts.next().unwrap_or("*").trim();
+        let (big, name) = name.strip_prefix("B ").map_or((false, name), |n| (true, n));
+        let names = if name == "*" { Vec::new() } else { name.split(" / ").collect() };
+        if let Some((_, slots)) = pages.last_mut() {
+            slots.push(Slot { x, y, big, names });
         }
     }
-    let chroma = |v: [f32; 3]| {
-        let sum = v.iter().sum::<f32>().max(1.0);
-        v.map(|c| c / sum)
-    };
-    let (ca, cb) = (chroma(a), chroma(b));
-    let diff = (0..3).map(|c| (ca[c] - cb[c]).abs()).sum::<f32>();
-    (fit, contrast, diff)
+    pages
+});
+
+/// Market entry of a slot; for two items with the same icon the cheaper one.
+fn entry_of<'a>(eco: &'a EconomyData, slot: &Slot) -> Option<&'a PriceEntry> {
+    slot.names.iter().filter_map(|n| eco.find(n)).min_by(|a, b| a.div.total_cmp(&b.div))
 }
 
-/// Weight of the colour difference against the correlation.
-const HUE_WEIGHT: f32 = 1.5;
-
-/// Best icon for one bright spot, if any fits well enough.
-fn identify(img: &Image, icons: &[Icon], spot: (f32, f32, f32, f32), s: f32) -> Option<Hit> {
-    let (cx, cy, w, h) = spot;
-    // rough: every icon, a few places and sizes around the spot
-    let mut best: Vec<(f32, usize)> = Vec::new();
-    let guess = w.max(h);
-    let sizes: Vec<f32> = SIZES.iter().map(|v| v * s).filter(|z| *z >= guess * 0.8 && *z <= guess * 1.6 + 8.0 * s).collect();
-    let sizes = if sizes.is_empty() { vec![48.0 * s] } else { sizes };
-    let mut patches = Vec::new();
-    for &size in &sizes {
-        for dy in [-2.0f32, -1.0, 0.0, 1.0, 2.0] {
-            for dx in [-2.0f32, -1.0, 0.0, 1.0, 2.0] {
-                if let Some(p) = patch(img, cx + dx * 4.0 * s, cy + dy * 4.0 * s, size) {
-                    patches.push(p);
-                }
-            }
+/// The special tab that is open: its index and how well the icons fit.
+fn open_page(img: &Image, eco: &EconomyData, icons: &Icons, s: f32) -> (usize, f32) {
+    let mut best = (0, 0.0);
+    for (i, (_, slots)) in PAGES.iter().enumerate() {
+        let fits: Vec<f32> = slots
+            .iter()
+            .filter_map(|slot| {
+                let icon = icons.get(&entry_of(eco, slot)?.icon)?;
+                let size = if slot.big { 2.0 * ICON } else { ICON };
+                Some(compare(img, icon, slot.x * s, slot.y * s, size * s, COUNT, 2).0)
+            })
+            .collect();
+        let fit = fits.iter().sum::<f32>() / fits.len().max(1) as f32;
+        if fits.len() > 5 && fit > best.1 {
+            best = (i, fit);
         }
     }
-    if patches.is_empty() {
-        return None;
-    }
-    for (i, icon) in icons.iter().enumerate() {
-        let score = patches.iter().map(|p| dot(p, &icon.coarse)).fold(f32::MIN, f32::max);
-        best.push((score, i));
-    }
-    best.sort_by(|a, b| b.0.total_cmp(&a.0));
-    // exact: the best few; from each size, walk to the place and size that fit best
-    let mut per_icon: Vec<Hit> = Vec::new();
-    for &(_, i) in best.iter().take(SHORTLIST) {
-        let mut mine: Option<Hit> = None;
-        for &size in &sizes {
-            let h = climb(img, &icons[i].fine, i, cx, cy, size, s);
-            if mine.as_ref().map_or(true, |t| h.fit > t.fit) {
-                mine = Some(h);
-            }
-        }
-        per_icon.extend(mine);
-    }
-    per_icon.sort_by(|a, b| b.fit.total_cmp(&a.fit));
-    let mut top = per_icon.first()?.clone();
-    let name = &icons[top.icon].entry.name;
-    top.second = per_icon.iter().find(|h| icons[h.icon].entry.name != *name).map_or(0.0, |h| h.fit);
-    Some(top)
+    best
 }
 
-/// Moves the compared square in shrinking steps while the fit gets better.
-fn climb(img: &Image, icon: &image::RgbaImage, index: usize, x: f32, y: f32, size: f32, s: f32) -> Hit {
-    let eval = |x: f32, y: f32, size: f32| {
-        let (fit, contrast, hue) = compare(img, icon, x, y, size);
-        Hit { icon: index, x, y, size, fit: fit - HUE_WEIGHT * hue, contrast, second: f32::MIN }
-    };
-    let mut cur = eval(x, y, size);
-    for step in [4.0, 2.0, 1.0] {
-        let d = step * s;
-        loop {
-            let mut better: Option<Hit> = None;
-            for (dx, dy, dz) in [(-d, 0.0, 0.0), (d, 0.0, 0.0), (0.0, -d, 0.0), (0.0, d, 0.0), (0.0, 0.0, -d), (0.0, 0.0, d)] {
-                let z = cur.size + dz;
-                if z < 30.0 * s || z > 66.0 * s {
-                    continue;
-                }
-                let h = eval(cur.x + dx, cur.y + dy, z);
-                if h.fit > better.as_ref().map_or(cur.fit, |b| b.fit) + 0.002 {
-                    better = Some(h);
-                }
-            }
-            match better {
-                Some(b) if (b.x - x).abs() < 16.0 * s && (b.y - y).abs() < 16.0 * s => cur = b,
-                _ => break,
-            }
+fn special_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, page: usize, s: f32, debug: &mut Vec<String>) -> Vec<StashCell> {
+    let mut cells = Vec::new();
+    for slot in &PAGES[page].1 {
+        let at = (slot.x * s, slot.y * s);
+        let count = read_count(img, at.0, at.1);
+        if slot.names.is_empty() {
+            cells.extend(count.and_then(|c| identify(img, origin, eco, icons, at, c, s, debug)));
+            continue;
         }
+        let Some(entry) = entry_of(eco, slot) else { continue };
+        let Some(icon) = icons.get(&entry.icon) else { continue };
+        let size = if slot.big { 2.0 * ICON } else { ICON };
+        // big slots have the number further out
+        let count = if slot.big { read_count(img, at.0 - 26.0 * s, at.1 - 26.0 * s) } else { count };
+        let (fit, contrast) = compare_near(img, icon, at.0, at.1, size * s, count.map_or(COUNT, |c| covered(c.1)), s);
+        if contrast < MIN_CONTRAST || fit < 0.6 {
+            continue;
+        }
+        debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} {}x {}", at.0, at.1, count.map_or("?".into(), |c| c.0.to_string()), entry.name));
+        let mut cell = StashCell::new(&entry.name, Some(entry.clone()), count.map(|c| c.0), at, origin);
+        cell.rough |= slot.names.len() > 1;
+        cells.push(cell);
     }
-    cur
+    cells
 }
 
-/// Several items next to each other form one spot: split it into item-sized parts, cutting at the
-/// darkest lines (the gaps between the slots).
-fn split(img: &Image, spot: (f32, f32, f32, f32), s: f32) -> Vec<(f32, f32, f32, f32)> {
-    let (cx, cy, w, h) = spot;
-    // a row of icons: one per slot (icon + gap)
-    let unit = (w.min(h) * 1.1).clamp(44.0 * s, 62.0 * s);
-    let (nx, ny) = ((w / unit).round().max(1.0) as usize, (h / unit).round().max(1.0) as usize);
-    let (left, top) = (cx - w / 2.0, cy - h / 2.0);
-    // bright pixels per column / row of the spot
-    let bright = |x: f32, y: f32| x >= 0.0 && y >= 0.0 && (x as u32) < img.w && (y as u32) < img.h && value(img, x as u32, y as u32) >= 105;
-    let cuts = |n: usize, start: f32, len: f32, across: (f32, f32), vertical: bool| -> Vec<f32> {
-        let mut out = vec![start];
-        let pitch = len / n as f32;
-        for k in 1..n {
-            let expect = start + pitch * k as f32;
-            let (mut best, mut best_count) = (expect, usize::MAX);
-            let mut t = expect - pitch * 0.3;
-            while t <= expect + pitch * 0.3 {
-                let mut count = 0;
-                let mut u = across.0;
-                while u < across.1 {
-                    if if vertical { bright(t, u) } else { bright(u, t) } {
-                        count += 1;
-                    }
-                    u += 1.0;
-                }
-                if count < best_count || (count == best_count && (t - expect).abs() < (best - expect).abs()) {
-                    best = t;
-                    best_count = count;
-                }
-                t += 1.0;
-            }
-            out.push(best);
-        }
-        out.push(start + len);
-        out
+// ------------------------------------------------------------------ normal tabs
+
+/// Vertical strokes of the small white "II" / "III" in the bottom right corner (Greater / Perfect orbs).
+fn tier_strokes(img: &Image, cx: f32, cy: f32, s: f32) -> usize {
+    let white = |x: i32, y: i32| {
+        let p = sample(img, cx + (x as f32 + 0.5) * s, cy + (y as f32 + 0.5) * s);
+        p[0].min(p[1]).min(p[2]) >= 170.0
     };
-    let xs = cuts(nx, left, w, (top, top + h), true);
-    let ys = cuts(ny, top, h, (left, left + w), false);
-    let mut out = Vec::new();
-    for y in ys.windows(2) {
-        for x in xs.windows(2) {
-            out.push(((x[0] + x[1]) / 2.0, (y[0] + y[1]) / 2.0, x[1] - x[0], y[1] - y[0]));
+    // a stroke is white over its whole height, with a dark gap next to it
+    let full: Vec<bool> = (2..25).map(|x| (10..17).filter(|&y| white(x, y)).count() >= 6).collect();
+    let runs: Vec<&[bool]> = full.split(|w| !w).filter(|r| !r.is_empty()).collect();
+    if runs.iter().all(|r| r.len() <= 3) && (2..=3).contains(&runs.len()) {
+        runs.len()
+    } else {
+        1
+    }
+}
+
+/// "XVIII" in the bottom right corner (level of a Thaumaturgic Flux).
+fn roman_level(img: &Image, cx: f32, cy: f32, s: f32) -> Option<u32> {
+    let (x, y) = ((cx - 14.0 * s).max(0.0) as u32, (cy + 4.0 * s).max(0.0) as u32);
+    let mut crop = img.crop(x, y, (42.0 * s) as u32, (22.0 * s) as u32);
+    // dark text on white is read best
+    for p in crop.bgra.chunks_exact_mut(4) {
+        let v = 255 - p[0].min(p[1]).min(p[2]).saturating_sub(110).saturating_mul(2);
+        p[..3].fill(v);
+    }
+    let text: String = crate::ocr::recognize(&crop, 4.0 / s).ok()?.into_iter().map(|l| l.text).collect::<String>().to_uppercase();
+    let text: String = text.chars().map(|c| if matches!(c, 'L' | '1' | '|' | '!') { 'I' } else { c }).filter(|c| matches!(c, 'I' | 'V' | 'X')).collect();
+    (1..=20).find(|&n| roman(n) == text)
+}
+
+fn roman(mut n: u32) -> String {
+    let mut out = String::new();
+    for (v, t) in [(10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")] {
+        while n >= v {
+            out += t;
+            n -= v;
         }
     }
     out
+}
+
+/// Which item lies in the slot around `at`; None if no stackable market item fits really well.
+#[allow(clippy::too_many_arguments)]
+fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, at: (f32, f32), count: (u32, f32), s: f32, debug: &mut Vec<String>) -> Option<StashCell> {
+    let (mut fit, mut contrast, mut url) = (0.0, 0.0, "");
+    // items with a level: only if nothing fits as it is
+    for level in [false, true] {
+        let text = Text { level, ..covered(count.1) };
+        let mut rough: Vec<(f32, &String)> = icons.iter().map(|(url, icon)| (compare(img, icon, at.0, at.1, ICON * s, text, 2).0, url)).collect();
+        rough.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, u) in rough.iter().take(8).filter(|(_, u)| !level || u.contains("gemcurrency")) {
+            let (f, c) = compare_near(img, &icons[*u], at.0, at.1, ICON * s, text, s);
+            if f > fit {
+                (fit, contrast, url) = (f, c, u.as_str());
+            }
+        }
+        if fit >= MIN_FIT {
+            break;
+        }
+    }
+    let mut same: Vec<&PriceEntry> = CATEGORIES.iter().flat_map(|c| eco.in_category(c)).filter(|e| e.icon == url).collect();
+    same.sort_by(|a, b| a.div.total_cmp(&b.div));
+    let first = *same.first()?;
+    let ok = fit >= MIN_FIT && contrast >= MIN_CONTRAST;
+    debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} {}x {}{}", at.0, at.1, count.0, first.name, if ok { "" } else { " REJECTED" }));
+    if !ok {
+        return None;
+    }
+    let mut certain = true;
+    let entry = if same.len() == 1 {
+        first
+    } else if same.iter().any(|e| e.name.starts_with("Perfect ")) {
+        let prefix = match tier_strokes(img, at.0, at.1, s) {
+            2 => "Greater ",
+            3 => "Perfect ",
+            _ => "",
+        };
+        same.iter().copied().find(|e| if prefix.is_empty() { !e.name.starts_with("Greater ") && !e.name.starts_with("Perfect ") } else { e.name.starts_with(prefix) })?
+    } else {
+        let level = first.name.contains("(Level ").then(|| roman_level(img, at.0, at.1, s)).flatten();
+        let exact = level.and_then(|l| same.iter().copied().find(|e| e.name.ends_with(&format!("(Level {l})"))));
+        certain = exact.is_some();
+        exact.unwrap_or(first)
+    };
+    let mut cell = StashCell::new(&entry.name, Some(entry.clone()), Some(count.0), at, origin);
+    cell.rough |= !certain;
+    Some(cell)
+}
+
+/// Cells of a normal tab that show a stack size.
+fn normal_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s: f32, debug: &mut Vec<String>) -> Vec<StashCell> {
+    let (x0, y0, step, n) = GRID;
+    let places: Vec<(f32, f32)> = (0..n * n).map(|i| ((x0 + (i % n) as f32 * step) * s, (y0 + (i / n) as f32 * step) * s)).collect();
+    let next = AtomicUsize::new(0);
+    let out = Mutex::new(Vec::new());
+    std::thread::scope(|sc| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()).min(8) {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(&at) = places.get(i) else { break };
+                if let Some(count) = read_count(img, at.0, at.1) {
+                    let mut lines = Vec::new();
+                    let cell = identify(img, origin, eco, icons, at, count, s, &mut lines);
+                    out.lock().unwrap().push((i, cell, lines));
+                }
+            });
+        }
+    });
+    let mut out = out.into_inner().unwrap();
+    out.sort_by_key(|o| o.0);
+    out.into_iter()
+        .filter_map(|(_, cell, lines)| {
+            debug.extend(lines);
+            cell
+        })
+        .collect()
+}
+
+// ------------------------------------------------------------------ gem tab
+
+/// Uncut gems of the gem tab: the headings "Level 19" say how high the gems below them are.
+fn gem_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s: f32, debug: &mut Vec<String>) -> Option<Vec<StashCell>> {
+    let (x0, y0) = ((28.0 * s) as u32, (185.0 * s) as u32);
+    let crop = img.crop(x0, y0, (130.0 * s) as u32, (570.0 * s) as u32);
+    let mut heads: Vec<(f32, u32)> = crate::ocr::recognize(&crop, 2.0 / s)
+        .ok()?
+        .into_iter()
+        .filter_map(|l| {
+            let text = l.text.to_lowercase();
+            let level = text.strip_prefix("level")?.trim().replace(['l', 'i', '|'], "1").replace('o', "0").parse().ok()?;
+            Some((l.y + l.h / 2.0 + y0 as f32, level))
+        })
+        .collect();
+    if heads.len() < 2 {
+        return None;
+    }
+    heads.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let kinds: Vec<(&str, &image::RgbaImage)> = ["Skill", "Support", "Spirit"]
+        .iter()
+        .filter_map(|k| Some((*k, icons.get(&eco.in_category("UncutGems").find(|e| e.name.starts_with(&format!("Uncut {k} Gem")))?.icon)?)))
+        .collect();
+    let mut cells = Vec::new();
+    for (i, &(y, level)) in heads.iter().enumerate() {
+        let end = heads.get(i + 1).map_or(745.0 * s, |h| h.0 - 14.0 * s);
+        let mut row = y + 38.0 * s;
+        while row + 18.0 * s < end {
+            for col in 0..12 {
+                let at = ((54.0 + 48.0 * col as f32) * s, row);
+                let text = Text { count: 0.0, level: true };
+                let best = kinds.iter().map(|(k, icon)| (compare_near(img, icon, at.0, at.1, 47.0 * s, text, s), *k)).max_by(|a, b| a.0 .0.total_cmp(&b.0 .0));
+                let Some(((fit, contrast), kind)) = best else { continue };
+                if contrast < MIN_CONTRAST || fit < MIN_FIT {
+                    continue;
+                }
+                let name = format!("Uncut {kind} Gem (Level {level})");
+                debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} {name}", at.0, at.1));
+                if let Some(e) = eco.find(&name) {
+                    cells.push(StashCell::new(&name, Some(e.clone()), Some(1), at, origin));
+                }
+            }
+            row += 48.0 * s;
+        }
+    }
+    Some(cells)
+}
+
+// ------------------------------------------------------------------ the scan
+
+/// Name of the open tab: its text is brighter than that of the others. None if something covers it.
+pub fn tab_name(img: &Image) -> Option<String> {
+    let s = img.h as f32 / REF_H;
+    let (x0, y0) = ((38.0 * s) as u32, (92.0 * s) as u32);
+    let crop = img.crop(x0, y0, (566.0 * s) as u32, (38.0 * s) as u32);
+    let mut open = None;
+    for l in crate::ocr::recognize(&crop, 2.5 / s).ok()? {
+        let mut green: Vec<u8> = Vec::new();
+        for y in l.y as u32..((l.y + l.h) as u32).min(crop.h) {
+            green.extend((l.x as u32..((l.x + l.w) as u32).min(crop.w)).map(|x| crop.bgra[((y * crop.w + x) * 4 + 1) as usize]));
+        }
+        green.sort_unstable();
+        // 208 for the open tab, 176 for the others, 255 for a tooltip over the tabs
+        match green.get(green.len() * 95 / 100) {
+            Some(231..) => return None,
+            Some(195..) => open = open.or(Some(l.text.trim().to_string())),
+            _ => {}
+        }
+    }
+    // half hidden names are read as "AUGMr--"
+    open.filter(|t| t.chars().any(char::is_alphanumeric) && !t.contains(['•', '…', '.']) && !t.contains("--"))
 }
 
 /// `img` = capture of the game client area, `origin` = its screen position.
-pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<EssenceScan, String> {
+pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<StashScan, String> {
     let s = img.h as f32 / REF_H;
     let t = std::time::Instant::now();
     let icons = icons(eco);
@@ -402,64 +565,148 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<Essenc
     if icons.is_empty() {
         return Err("Keine Item-Icons verfügbar (Internetverbindung?)".into());
     }
-    let icons = &icons[..];
-    let max = 640.0 * s;
-    let raw = spots(img, s);
-    let raw_lines: Vec<String> = raw.iter().map(|(x, y, w, h)| format!("  spot ({x:4.0},{y:4.0}) {w:3.0}x{h:3.0}")).collect();
-    let found: Vec<(f32, f32, f32, f32)> = raw
-        .into_iter()
-        .filter(|(_, _, w, h)| *w >= 14.0 * s && *h >= 14.0 * s && *w <= max && *h <= max)
-        .flat_map(|spot| split(img, spot, s))
-        .collect();
-    let next = AtomicUsize::new(0);
-    let hits = Mutex::new(Vec::new());
-    let rejected = Mutex::new(Vec::new());
-    std::thread::scope(|sc| {
-        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()).min(8) {
-            sc.spawn(|| {
-                while let Some(spot) = found.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    match identify(img, icons, *spot, s) {
-                        Some(h) if h.fit >= MIN_FIT && h.contrast >= MIN_CONTRAST && (h.fit >= SURE_FIT || h.fit - h.second >= MIN_LEAD) => {
-                            hits.lock().unwrap().push(h)
-                        }
-                        Some(h) => rejected.lock().unwrap().push((*spot, h)),
-                        None => {}
-                    }
-                }
-            });
+    let mut lines = Vec::new();
+    let (page, fit) = open_page(img, eco, &icons, s);
+    let (title, cells) = if fit >= MIN_PAGE {
+        (PAGES[page].0, special_tab(img, origin, eco, &icons, page, s, &mut lines))
+    } else {
+        let cells = normal_tab(img, origin, eco, &icons, s, &mut lines);
+        match cells.is_empty().then(|| gem_tab(img, origin, eco, &icons, s, &mut lines)).flatten() {
+            Some(gems) => ("Gems", gems),
+            None => ("", cells),
         }
-    });
-    let mut hits = hits.into_inner().unwrap();
-    // one item per place: the best fit wins
-    hits.sort_by(|a, b| b.fit.total_cmp(&a.fit));
-    let mut kept: Vec<Hit> = Vec::new();
-    for h in hits {
-        if kept.iter().all(|k| (k.x - h.x).hypot(k.y - h.y) > k.size.min(h.size) * 0.6) {
-            kept.push(h);
+    };
+    let tab = tab_name(img);
+    lines.insert(0, format!("page {title:?} (best {} {fit:.2}), tab {tab:?}, icons {load:?}, all {:?}", PAGES[page].0, t.elapsed()));
+    log::info!("stash scan: {}", lines[0]);
+    Ok(StashScan { owned: cells.clone(), cells, slot: SLOT * s, page: title.into(), tab, debug_lines: lines })
+}
+
+// ------------------------------------------------------------------ what the tabs were worth
+
+/// Value of a stash tab when it was last looked at.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TabValue {
+    pub tab: String,
+    /// kind of special tab, also tells the pages of one tab apart ("Runen", "Soul Cores")
+    pub page: String,
+    pub div: f64,
+    /// different items
+    pub items: usize,
+    /// seconds since 1970
+    pub at: u64,
+}
+
+fn values_path(league: &str) -> std::path::PathBuf {
+    let slug: String = league.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    crate::settings::data_dir().join(format!("stash-{}.json", slug.to_lowercase()))
+}
+
+pub fn load_values(league: &str) -> Vec<TabValue> {
+    std::fs::read(values_path(league)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn save_values(league: &str, values: &[TabValue]) {
+    if let Ok(json) = serde_json::to_vec_pretty(values) {
+        let path = values_path(league);
+        let tmp = path.with_extension("tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(tmp, path);
         }
     }
-    kept.sort_by(|a, b| (a.y as i32 / 8, a.x as i32).cmp(&(b.y as i32 / 8, b.x as i32)));
-    let mut debug_lines = vec![format!("{} bright spots, {} items; icons {load:?}, all {:?}", found.len(), kept.len(), t.elapsed())];
-    debug_lines.extend(raw_lines);
-    for ((x, y, w, h), r) in rejected.into_inner().unwrap() {
-        debug_lines.push(format!("  rejected spot ({x:4.0},{y:4.0}) {w:3.0}x{h:3.0}: fit {:.2} contrast {:.2} {}", r.fit, r.contrast, icons[r.icon].entry.name));
+}
+
+/// Replaces the value of the same tab, or adds it. A normal tab without anything tradable is only
+/// updated: a tab for belts does not belong in the list.
+pub fn remember(values: &mut Vec<TabValue>, scan: &StashScan, at: u64) {
+    // a tooltip can hide the name: then it is the special tab of this kind we already know
+    // (the five pages of the augment tab belong together)
+    let augment = |p: &str| ["Runen", "Runen 2", "Soul Cores", "Idole", "Ancient Augments"].contains(&p);
+    let known = || {
+        let named = |v: &&TabValue| v.tab != v.page;
+        let same = values.iter().filter(named).find(|v| !scan.page.is_empty() && v.page == scan.page);
+        same.or_else(|| values.iter().filter(named).find(|v| augment(&v.page) && augment(&scan.page))).map(|v| v.tab.clone())
+    };
+    let Some(tab) = scan.tab.clone().or_else(known).or_else(|| (!scan.page.is_empty()).then(|| scan.page.clone())) else { return };
+    // seen before without its name
+    values.retain(|v| tab == scan.page || v.page != scan.page || v.tab != v.page || v.page.is_empty());
+    if scan.owned.is_empty() && scan.page.is_empty() && !values.iter().any(|v| v.tab == tab && v.page.is_empty()) {
+        return;
     }
-    let mut sizes: Vec<f32> = kept.iter().map(|h| h.size).collect();
-    sizes.sort_by(f32::total_cmp);
-    let slot = sizes.get(sizes.len() / 2).copied().unwrap_or(48.0 * s) * 1.08;
-    let mut counts: HashMap<&str, usize> = HashMap::new();
-    let cells = kept
-        .iter()
-        .map(|h| {
-            let e = &icons[h.icon].entry;
-            *counts.entry(&e.category).or_default() += 1;
-            debug_lines.push(format!("({:4.0},{:4.0}) size {:2.0} fit {:.2} second {:.2} contrast {:.2} {} [{}]", h.x, h.y, h.size, h.fit, h.second, h.contrast, e.name, e.category));
-            EssenceCell { name: e.name.clone(), item: Some(e.clone()), x: origin.0 + h.x as i32, y: origin.1 + h.y as i32 }
-        })
-        .collect::<Vec<_>>();
-    log::info!("stash scan: {} spots, {} items {:?}", found.len(), cells.len(), counts);
-    if cells.is_empty() {
-        return Err("Keine handelbaren Items in diesem Tab erkannt – ist ein Truhen-Tab offen?".into());
+    let mut names: Vec<&str> = scan.owned.iter().map(|c| c.name.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let new = TabValue { tab, page: scan.page.clone(), div: scan.total(), items: names.len(), at };
+    match values.iter_mut().find(|v| v.tab == new.tab && v.page == new.page) {
+        Some(v) => *v = new,
+        None => values.push(new),
     }
-    Ok(EssenceScan { cells, slot, debug_lines })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slot_table_is_complete() {
+        let count = |t: &str| PAGES.iter().find(|p| p.0 == t).map_or(0, |p| p.1.len());
+        assert_eq!((count("Currency"), count("Catalysts"), PAGES.len()), (51, 29, 8));
+        assert!(PAGES.iter().flat_map(|p| &p.1).all(|s| (30.0..640.0).contains(&s.x) && (140.0..740.0).contains(&s.y)));
+        // every special tab can hold an item only once
+        for (title, slots) in PAGES.iter() {
+            let mut names: Vec<_> = slots.iter().filter(|s| s.names.len() == 1).map(|s| s.names[0]).collect();
+            let n = names.len();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), n, "{title}");
+        }
+    }
+
+    #[test]
+    fn reads_drawn_numbers() {
+        assert_eq!(DIGITS.iter().map(|d| d.value).collect::<Vec<_>>(), (0..10).collect::<Vec<u32>>());
+        let empty = Image { w: 1920, h: 1080, bgra: vec![20; 1920 * 1080 * 4] };
+        assert_eq!(read_count(&empty, 300.0, 300.0), None);
+    }
+
+    #[test]
+    fn roman_numbers() {
+        assert_eq!([4, 9, 14, 18, 19, 20].map(roman), ["IV", "IX", "XIV", "XVIII", "XIX", "XX"]);
+    }
+
+    #[test]
+    fn remembers_the_latest_value_per_tab() {
+        let entry = PriceEntry { name: "Chaos Orb".into(), div: 0.5, icon: String::new(), category: String::new(), change: None, base_type: String::new(), listings: 0, spark: vec![], volume: 0.0 };
+        let scan = |tab: Option<&str>, page: &str, count| StashScan {
+            owned: vec![StashCell::new("Chaos Orb", Some(entry.clone()), Some(count), (0.0, 0.0), (0, 0))],
+            page: page.into(),
+            tab: tab.map(Into::into),
+            ..Default::default()
+        };
+        let mut v = Vec::new();
+        remember(&mut v, &scan(Some("Gringotts"), "Currency", 10), 1);
+        remember(&mut v, &scan(Some("AUGMENTS"), "Runen", 1), 2);
+        remember(&mut v, &scan(Some("AUGMENTS"), "Soul Cores", 1), 3);
+        assert_eq!(v.len(), 3);
+        // name hidden by a tooltip: same tab as before
+        remember(&mut v, &scan(None, "Currency", 4), 5);
+        assert_eq!((v.len(), v[0].div, v[0].at, v[0].tab.as_str()), (3, 2.0, 5, "Gringotts"));
+        // another page of the augment tab, name hidden
+        remember(&mut v, &scan(None, "Idole", 1), 5);
+        assert_eq!((v.len(), v[3].tab.as_str()), (4, "AUGMENTS"));
+        v.pop();
+        // first seen without a name, then with it
+        remember(&mut v, &scan(None, "Gems", 1), 5);
+        assert_eq!(v[3].tab, "Gems");
+        remember(&mut v, &scan(Some("My gems"), "Gems", 1), 5);
+        assert_eq!((v.len(), v[3].tab.as_str()), (4, "My gems"));
+        v.pop();
+        // nothing tradable: not listed, but a known tab gets emptied
+        let nothing = |tab: &str| StashScan { tab: Some(tab.into()), ..Default::default() };
+        remember(&mut v, &nothing("BELTS"), 6);
+        assert_eq!(v.len(), 3);
+        // unknown normal tab: nothing to remember it by
+        remember(&mut v, &scan(None, "", 4), 6);
+        assert_eq!(v.len(), 3);
+    }
 }

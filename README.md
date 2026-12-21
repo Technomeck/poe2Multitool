@@ -9,7 +9,7 @@ Nicht mit Grinding Gear Games verbunden.
 | Ritual-Belohnungen | `F5` | Werte der Ritual-Belohnungen (Omens), Hervorhebung ab einstellbarer Schwelle |
 | Verborgene Mods (Abyss) | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
 | Runen-Belohnungen (Expedition) | `F6` | Wert jeder Belohnung im Runeshape-Fenster, auch Skill- und Support-Gems („~“ = geschätzt) |
-| Stash-Ninja | `F10` | Im offenen Truhen-Tab: Marktwert pro Stück auf jedem handelbaren Item (Currency, Fragmente, Runen, Omens …); im Essence-Tab nur auf der größten Stufe jeder Essence |
+| Stash-Ninja | `F10` | Im offenen Truhen-Tab: Marktwert pro Stück auf jedem handelbaren Item (Currency, Fragmente, Runen, Omens, Uncut Gems …) und Gesamtwert des Tabs; im Dashboard der letzte Wert jedes Tabs mit Zeitpunkt |
 | Map-Tracker | – | Spielzeit, Maps pro Tag und Zeit pro Map aus der Logdatei des Spiels, mit Graphen |
 | Inseln & Sagas (Expedition) | `F11` | Weltkarte, Maus auf „Uncharted Waters“: was hinter den Island Rumours steckt, ob sich das Logbook lohnt und welche Saga man benutzt oder verkauft |
 | Amulett-Instilling (Delirium) | `Ctrl+Shift+CapsLock` | Welche Liquid Emotions ergeben welches Notable, inkl. Kosten |

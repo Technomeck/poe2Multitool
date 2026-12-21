@@ -31,7 +31,7 @@ mod win;
 use eframe::egui;
 
 fn main() -> eframe::Result<()> {
-    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes|essences|expedition> <screenshot> <report.txt>
+    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes|essences|stash|expedition> <screenshot> <report.txt>
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 5 && args[1] == "--test-scan" {
         let report = test_scan(&args[2], &args[3]).unwrap_or_else(|e| format!("FEHLER: {e}"));
@@ -125,16 +125,20 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
             }
             for c in &r.cells {
                 let price = c.item.as_ref().map_or("-".into(), |i| eco.format(i.div));
-                let _ = writeln!(out, "({:4},{:4}) {} = {}{price}", c.x, c.y, c.name, if c.rough() { "~" } else { "" });
+                let _ = writeln!(out, "({:4},{:4}) {:?}x {} = {}{price}", c.x, c.y, c.count, c.name, if c.rough { "~" } else { "" });
             }
+            let _ = writeln!(out, "tab {:?}, all {} = {}", r.tab, r.owned.len(), eco.format(r.total()));
         }
         "stash" => {
             let t = std::time::Instant::now();
             let r = stash::scan(&img, (0, 0), &eco)?;
-            let _ = writeln!(out, "took {:?}", t.elapsed());
             for l in &r.debug_lines {
                 let _ = writeln!(out, "  {l}");
             }
+            for c in &r.owned {
+                let _ = writeln!(out, "{:?}x {} = {}{}", c.count, c.name, if c.rough { "~" } else { "" }, eco.format(c.value()));
+            }
+            let _ = writeln!(out, "SUM {} ({} items) in {:?}", eco.format(r.total()), r.owned.len(), t.elapsed());
         }
         "ritual" => {
             let db = ritual::icon_db(&eco, |_, _| {})?;
@@ -147,7 +151,7 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
                 }
             }
         }
-        _ => return Err("Art muss ritual, runes, essences oder expedition sein".into()),
+        _ => return Err("Art muss ritual, runes, essences, stash oder expedition sein".into()),
     }
     Ok(out)
 }

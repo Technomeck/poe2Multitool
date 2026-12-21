@@ -214,8 +214,9 @@ pub struct App {
     hotkey_errors: Vec<String>,
     search_ritual: String,
     offers: runes_page::Offers,
-    essences: Option<(Result<crate::essences::EssenceScan, String>, win::Rect)>,
-    search_essences: String,
+    essences: Option<(Result<crate::stash::StashScan, String>, win::Rect)>,
+    /// what every stash tab was worth when it was last looked at (league, values)
+    stash_values: Option<(String, Vec<crate::stash::TabValue>)>,
     expedition: Option<Result<crate::expedition::Scan, String>>,
     builds: build_page::BuildPage,
     maps: crate::maptracker::Tracker,
@@ -303,7 +304,11 @@ impl App {
             sh,
             rx,
             view: View::Dashboard,
-            page: Page::Overview,
+            // POE2MT_DEMO_PAGE=<name>: start on this page (for screenshots)
+            page: std::env::var("POE2MT_DEMO_PAGE")
+                .ok()
+                .and_then(|n| NAV.iter().flat_map(|(_, p)| p.iter()).copied().find(|p| p.name() == n))
+                .unwrap_or(Page::Overview),
             icons: Icons::new(ctx),
             price: None,
             next_trade_req: 0,
@@ -327,7 +332,7 @@ impl App {
             search_ritual: String::new(),
             offers: Default::default(),
             essences: None,
-            search_essences: String::new(),
+            stash_values: None,
             expedition: None,
             builds: Default::default(),
             maps: Default::default(),
@@ -430,7 +435,10 @@ impl App {
                         }
                     }
                 }
-                Msg::Essences(r, rect) => self.essences = Some((r, rect)),
+                Msg::Essences(r, rect) => {
+                    self.essences = Some((r, rect));
+                    self.stash_values = None;
+                }
                 Msg::Expedition(r) => self.expedition = Some(r),
                 Msg::RitualProgress(d, t) => self.ritual_progress = Some((d, t)),
                 Msg::Ritual(r) => {
@@ -725,7 +733,7 @@ impl App {
                         self.body_runes(ui);
                     }
                     Page::Essences => {
-                        page_header(ui, self.page.name(), &self.hk(|h| &h.essences), "Öffne in deiner Truhe einen Tab und drücke den Hotkey: Auf jedem handelbaren Item (Currency, Fragmente, Runen, Omens, Catalysts, Delirium …) steht sein Marktwert pro Stück. Im Essence-Tab nur auf der größten Stufe jeder Essence. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.essences), "Öffne in deiner Truhe einen Tab und drücke den Hotkey: Auf jedem handelbaren Item (Currency, Fragmente, Runen, Omens, Catalysts, Delirium, Uncut Gems …) steht sein Marktwert pro Stück, unter dem Tab sein Gesamtwert. Im Essence-Tab nur auf der größten Stufe jeder Essence. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
                         self.body_essences(ui);
                     }
                     Page::Expedition => {
@@ -2081,8 +2089,8 @@ impl App {
         }
     }
 
-    /// Transparent window over the essence stash tab: one value badge on the biggest owned tier of each essence.
-    fn ui_essence_badges(&self, ui: &mut egui::Ui, scan: &crate::essences::EssenceScan, rect: win::Rect) {
+    /// Transparent window over the stash tab: a value badge on every item, and the value of the whole tab below.
+    fn ui_essence_badges(&self, ui: &mut egui::Ui, scan: &crate::stash::StashScan, rect: win::Rect) {
         let ppp = ui.ctx().pixels_per_point();
         let ex_per_div = self.eco().map_or(100.0, |e| e.ex_per_div.max(1.0));
         let threshold = self.sh.settings.read().unwrap().ritual_threshold_ex as f64;
@@ -2107,7 +2115,7 @@ impl App {
                         ex if ex < 1.0 => (pal().text_dim, pal().border_bright),
                         _ => (pal().text, pal().border_bright),
                     };
-                    (if c.rough() { format!("~{value}") } else { value }, color, border)
+                    (if c.rough { format!("~{value}") } else { value }, color, border)
                 }
                 None => ("?".to_string(), pal().text_dim, pal().border_bright),
             };
@@ -2116,52 +2124,115 @@ impl App {
             painter.rect_stroke(r, 3.0, Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
             painter.text(r.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(size.y * 0.72), color);
         }
+        // value of the whole tab, bottom left
+        let name = scan.tab.as_deref().unwrap_or(&scan.page);
+        let sum = self.eco().map_or(String::new(), |e| e.format(scan.total()));
+        let painter = ui.painter();
+        let galley = painter.layout_no_wrap(format!("{name}: {sum}"), egui::FontId::proportional(size.y * 0.95), pal().gold_bright);
+        let r = egui::Rect::from_min_size(
+            egui::pos2(origin.x + 4.0, ui.max_rect().bottom() - galley.size().y - 10.0),
+            galley.size() + egui::vec2(16.0, 8.0),
+        );
+        painter.rect_filled(r, 4.0, theme::badge_fill());
+        painter.rect_stroke(r, 4.0, Stroke::new(1.0_f32, pal().gold), egui::StrokeKind::Inside);
+        painter.galley(r.min + egui::vec2(8.0, 4.0), galley, pal().gold_bright);
     }
 
     fn body_essences(&mut self, ui: &mut egui::Ui) {
-        let mut cats: Vec<String> = Vec::new();
-        match &self.essences {
-            Some((Err(e), _)) => {
-                ui.label(RichText::new(e).color(BAD));
-                ui.label(theme::dim(format!("Tipp: Truhen-Tab öffnen und {} drücken.", self.sh.settings().hotkeys.essences)).small());
-                ui.add_space(6.0);
-            }
-            Some((Ok(scan), _)) => {
-                // what the last scan found, most valuable first
-                let mut found: Vec<&crate::economy::PriceEntry> = scan.cells.iter().filter_map(|c| c.item.as_ref()).collect();
-                found.sort_by(|a, b| b.div.total_cmp(&a.div));
-                found.dedup_by(|a, b| a.name == b.name);
-                for f in &found {
-                    if !cats.contains(&f.category) {
-                        cats.push(f.category.clone());
-                    }
-                }
-                theme::card().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new(format!("Im Tab erkannt: {} Items", found.len())).color(pal().gold));
-                    let eco = self.eco();
-                    egui::Grid::new("stash_found").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
-                        for f in found.iter().take(20) {
-                            ui.label(&f.name);
-                            ui.label(RichText::new(eco.as_ref().map_or(String::new(), |e| e.format(f.div))).color(pal().gold));
-                            ui.end_row();
-                        }
+        let league = self.sh.settings().league;
+        if self.stash_values.as_ref().map_or(true, |(l, _)| *l != league) {
+            self.stash_values = Some((league.clone(), crate::stash::load_values(&league)));
+        }
+        let hotkey = self.sh.settings().hotkeys.essences;
+        if let Some((Err(e), _)) = &self.essences {
+            ui.label(RichText::new(e).color(BAD));
+            ui.add_space(6.0);
+        }
+        let Some(eco) = self.eco() else {
+            ui.label(theme::dim("Lade Marktpreise…"));
+            return;
+        };
+
+        // the stash at a glance
+        let mut remove = None;
+        if let Some((_, values)) = &self.stash_values {
+            theme::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let total: f64 = values.iter().map(|v| v.div).sum();
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Deine Truhe").color(pal().gold));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new(eco.format(total)).color(pal().gold_bright).size(19.0));
                     });
-                    if found.len() > 20 {
-                        ui.label(theme::dim(format!("… und {} günstigere", found.len() - 20)).small());
+                });
+                if values.is_empty() {
+                    ui.label(theme::dim(format!("Noch nichts bewertet. Öffne einen Truhen-Tab und drücke {hotkey}: sein Wert steht danach hier.")));
+                    return;
+                }
+                let mut order: Vec<usize> = (0..values.len()).collect();
+                order.sort_by(|a, b| values[*b].div.total_cmp(&values[*a].div));
+                let most = values.iter().map(|v| v.div).fold(0.0, f64::max).max(1e-9);
+                let now = crate::http::now_secs();
+                egui::Grid::new("stash_values").num_columns(6).spacing([16.0, 5.0]).striped(true).show(ui, |ui| {
+                    for title in ["Tab", "Wert", "", "Items", "Stand", ""] {
+                        ui.label(theme::dim(title).small());
+                    }
+                    ui.end_row();
+                    for i in order {
+                        let v = &values[i];
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&v.tab).color(pal().text));
+                            if !v.page.is_empty() && !v.page.eq_ignore_ascii_case(&v.tab) {
+                                ui.label(theme::dim(&v.page).small());
+                            }
+                        });
+                        ui.label(RichText::new(eco.format(v.div)).color(pal().gold_bright));
+                        // how big a part of the stash this is
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(110.0, 8.0), Sense::hover());
+                        ui.painter().rect_filled(r, 3.0, pal().bg);
+                        let part = egui::Rect::from_min_size(r.min, egui::vec2(r.width() * (v.div / most) as f32, r.height()));
+                        ui.painter().rect_filled(part, 3.0, pal().gold);
+                        ui.label(theme::dim(v.items.to_string()));
+                        ui.label(theme::dim(ago(now.saturating_sub(v.at))));
+                        if ui.small_button("×").on_hover_text("Aus der Übersicht entfernen").clicked() {
+                            remove = Some(i);
+                        }
+                        ui.end_row();
                     }
                 });
-                ui.add_space(6.0);
-            }
-            None => {}
+                ui.label(theme::dim(format!("Werte zum Kurs beim letzten Ansehen. Zum Aktualisieren den Tab öffnen und {hotkey} drücken.")).small());
+            });
         }
-        if cats.is_empty() {
-            cats.push("Currency".into());
+        if let (Some(i), Some((_, values))) = (remove, &mut self.stash_values) {
+            values.remove(i);
+            crate::stash::save_values(&league, values);
         }
-        let cats: Vec<&str> = cats.iter().map(String::as_str).collect();
-        let mut search = std::mem::take(&mut self.search_essences);
-        self.price_table(ui, &cats, &mut search, None);
-        self.search_essences = search;
+
+        // what is worth the most in the tab looked at last
+        if let Some((Ok(scan), _)) = &self.essences {
+            let mut found: Vec<&crate::stash::StashCell> = scan.owned.iter().filter(|c| c.item.is_some()).collect();
+            found.sort_by(|a, b| b.value().total_cmp(&a.value()));
+            ui.add_space(6.0);
+            theme::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let name = scan.tab.as_deref().unwrap_or(&scan.page);
+                ui.label(RichText::new(format!("Zuletzt bewertet: {name} ({})", eco.format(scan.total()))).color(pal().gold));
+                egui::Grid::new("stash_found").num_columns(4).spacing([16.0, 2.0]).show(ui, |ui| {
+                    for c in found.iter().take(12) {
+                        ui.label(theme::dim(c.count.map_or("?".to_string(), |n| format!("{n}×"))));
+                        ui.label(&c.name);
+                        let each = c.item.as_ref().map_or(0.0, |i| i.div);
+                        ui.label(theme::dim(format!("{}{}", if c.rough { "~" } else { "" }, eco.format(each))));
+                        ui.label(RichText::new(eco.format(c.value())).color(pal().gold_bright));
+                        ui.end_row();
+                    }
+                });
+                if found.len() > 12 {
+                    let rest: f64 = found[12..].iter().map(|c| c.value()).sum();
+                    ui.label(theme::dim(format!("… und {} weitere für {}", found.len() - 12, eco.format(rest))).small());
+                }
+            });
+        }
     }
 
     /// Searchable, value-sorted price list of one or more poe.ninja categories (virtualised rows).
@@ -2764,6 +2835,17 @@ fn emotion_chip(ui: &mut egui::Ui, idx: u8) {
 }
 
 // ---- painted icons (the bundled fonts lack many symbol glyphs) ----
+
+/// "vor 12 min", "vor 3 h", "vor 2 Tagen"
+fn ago(secs: u64) -> String {
+    match secs {
+        0..=89 => "gerade eben".into(),
+        90..=5399 => format!("vor {} min", (secs + 30) / 60),
+        5400..=86399 => format!("vor {} h", (secs + 1800) / 3600),
+        86400..=172799 => "vor 1 Tag".into(),
+        _ => format!("vor {} Tagen", secs / 86400),
+    }
+}
 
 /// A small clock (map tracker).
 fn clock_icon(p: &egui::Painter, rect: egui::Rect, color: Color32) {
