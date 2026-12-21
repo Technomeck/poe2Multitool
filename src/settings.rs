@@ -74,6 +74,11 @@ pub struct Settings {
     pub check_updates: bool,
     /// Start hidden in the tray instead of showing the dashboard.
     pub start_minimized: bool,
+    /// The name spins in when the app starts.
+    pub start_animation: bool,
+    pub start_sound: bool,
+    /// 0..1
+    pub start_volume: f32,
     /// UI zoom for overlays (1.0 = 100 %).
     pub overlay_scale: f32,
     /// Width of the menu on the left of the main window (logical pixels).
@@ -98,6 +103,9 @@ impl Default for Settings {
             hotkeys_only_in_game: true,
             check_updates: true,
             start_minimized: false,
+            start_animation: true,
+            start_sound: true,
+            start_volume: 0.5,
             overlay_scale: 1.0,
             nav_width: 196.0,
             game_log: String::new(),

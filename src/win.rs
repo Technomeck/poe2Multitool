@@ -418,3 +418,32 @@ pub fn local_time() -> (i64, i64, i64, i64, i64, i64) {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     (t.wYear as i64, t.wMonth as i64, t.wDay as i64, t.wHour as i64, t.wMinute as i64, t.wSecond as i64)
 }
+
+/// Plays a sound file (whatever Windows can play) and returns when it is over; at most 30 seconds.
+pub fn play_sound(file: &std::path::Path, volume: f32) -> Result<(), String> {
+    use windows::Media::Core::MediaSource;
+    use windows::Media::Playback::{MediaPlaybackState, MediaPlayer};
+    use windows::Storage::StorageFile;
+    let run = || -> windows::core::Result<()> {
+        let source = MediaSource::CreateFromStorageFile(&StorageFile::GetFileFromPathAsync(&HSTRING::from(file.as_os_str()))?.get()?)?;
+        source.OpenAsync()?.get()?;
+        let length = source.Duration()?.Value()?.Duration as u64 / 10_000;
+        let player = MediaPlayer::new()?;
+        // no entry in the media controls of Windows
+        player.CommandManager()?.SetIsEnabled(false)?;
+        player.SetVolume(volume.clamp(0.0, 1.0) as f64)?;
+        player.SetSource(&source)?;
+        player.Play()?;
+        let start = std::time::Instant::now();
+        // loading takes a moment, then until the end
+        while start.elapsed().as_millis() < (length + 1500).min(30_000) as u128 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let session = player.PlaybackSession()?;
+            if session.PlaybackState()? == MediaPlaybackState::Paused && session.Position()?.Duration > 0 {
+                break;
+            }
+        }
+        player.Close()
+    };
+    run().map_err(|e| e.message().to_string())
+}

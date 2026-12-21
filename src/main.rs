@@ -20,6 +20,7 @@ mod ratelimit;
 mod ritual;
 mod runes;
 mod settings;
+mod sound;
 mod stash;
 mod theme;
 mod trade;

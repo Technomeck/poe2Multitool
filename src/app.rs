@@ -18,6 +18,7 @@ use std::cell::RefCell;
 mod build_page;
 mod expedition_page;
 mod maps_page;
+mod splash;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -224,6 +225,9 @@ pub struct App {
     instill_pick: [Option<u8>; 3],
     paste_text: String,
     first_frame: bool,
+    splash: Option<splash::Splash>,
+    /// result of taking over a sound file
+    sound_note: Option<Result<(), String>>,
     eco_view: EcoView,
     /// hotkey row currently waiting for a key press, and its start time
     hk_record: Option<(usize, Instant)>,
@@ -332,6 +336,8 @@ impl App {
             instill_pick: [None; 3],
             paste_text: String::new(),
             first_frame: true,
+            splash: None,
+            sound_note: None,
             eco_view: EcoView::default(),
             hk_record: None,
             scale_drag: None,
@@ -961,6 +967,35 @@ impl App {
         }
     }
 
+    /// Sound of the start animation: volume and the player's own file (dropped onto the window).
+    fn start_sound_settings(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.draft.start_sound, "mit Sound");
+            if self.draft.start_sound {
+                let mut percent = (self.draft.start_volume * 100.0).round();
+                theme::slider(ui, egui::Slider::new(&mut percent, 5.0..=100.0).step_by(5.0).suffix(" %"));
+                self.draft.start_volume = percent / 100.0;
+            }
+        });
+        if !self.draft.start_sound {
+            return;
+        }
+        let own = crate::sound::own().is_some();
+        ui.horizontal(|ui| {
+            ui.label(theme::dim(if own { "Es spielt dein eigener Sound." } else { "Eigener Sound: mp3- oder wav-Datei auf dieses Fenster ziehen." }).small());
+            if own && ui.small_button("Entfernen").on_hover_text("Wieder den eingebauten Sound nehmen").clicked() {
+                crate::sound::remove_own();
+                self.sound_note = None;
+            }
+        });
+        if let Some(file) = ui.ctx().input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())) {
+            self.sound_note = Some(crate::sound::set_own(&file));
+        }
+        if let Some(Err(e)) = &self.sound_note {
+            ui.label(RichText::new(e).color(BAD).small());
+        }
+    }
+
     /// The menu's right edge: drag it to change the menu width.
     fn nav_edge(&mut self, ui: &mut egui::Ui, nav: egui::Rect) {
         let zone = egui::Rect::from_x_y_ranges(nav.right() - 3.0..=nav.right() + 4.0, nav.y_range());
@@ -1190,6 +1225,15 @@ impl App {
             ui.checkbox(&mut self.draft.advanced_copy, "Erweiterte Item-Beschreibung kopieren (Ctrl+Alt+C, zeigt Mod-Tiers)");
             ui.checkbox(&mut self.draft.hotkeys_only_in_game, "Hotkeys nur aktiv, wenn Path of Exile 2 im Vordergrund ist");
             ui.checkbox(&mut self.draft.start_minimized, "Im Tray starten (ohne Dashboard)");
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.draft.start_animation, "Startanimation");
+                if ui.small_button("▶ Ansehen").clicked() {
+                    self.splash = Some(splash::Splash::new(self.draft.start_sound.then_some(self.draft.start_volume)));
+                }
+            });
+            if self.draft.start_animation {
+                ui.indent("start_sound", |ui| self.start_sound_settings(ui));
+            }
             ui.checkbox(&mut self.draft.check_updates, "Beim Start nach Updates suchen");
             ui.checkbox(&mut self.draft.debug_captures, "Screenshots von Scans speichern (für die Kalibrierung)");
         });
@@ -2380,8 +2424,11 @@ impl eframe::App for App {
         }
         if self.first_frame {
             self.first_frame = false;
-            if self.sh.settings().start_minimized {
+            let s = self.sh.settings();
+            if s.start_minimized {
                 self.sh.hide();
+            } else if s.start_animation {
+                self.splash = Some(splash::Splash::new(s.start_sound.then_some(s.start_volume)));
             }
         }
 
@@ -2411,6 +2458,12 @@ impl eframe::App for App {
             });
             self.resize_edges(ui);
         });
+        if let Some(splash) = &mut self.splash {
+            // only over the main window: a hotkey's overlay has to be readable at once
+            if view != View::Dashboard || !splash.show(ctx) {
+                self.splash = None;
+            }
+        }
         self.ui_update_dialog(ctx);
     }
 

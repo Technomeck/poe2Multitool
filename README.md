@@ -22,7 +22,7 @@ Das Spiel bitte im Modus **Windowed Fullscreen** spielen.
 ## Performance
 
 - Das Fenster ist versteckt, solange kein Overlay offen ist: dann wird nichts gezeichnet, ~0 % CPU.
-- egui zeichnet nur bei Eingaben neu (keine Dauer-Animationen), OpenGL-Renderer (glow).
+- egui zeichnet nur bei Eingaben neu (keine Dauer-Animationen, nur die kurze, abschaltbare Startanimation), OpenGL-Renderer (glow).
 - Preise werden einmal geladen und 30 min im Speicher/auf der Platte gecacht; Icons nur für sichtbare Zeilen.
 - Bildschirmaufnahme und OCR laufen nur auf Tastendruck.
 
