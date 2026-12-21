@@ -76,7 +76,7 @@ pub struct EconomyData {
 }
 
 impl EconomyData {
-    fn build_index(&mut self) {
+    pub(crate) fn build_index(&mut self) {
         self.index.clear();
         // several entries can share a name (uniques on "Runeforged"/"Runemastered" bases):
         // the plain lookup returns the most traded one

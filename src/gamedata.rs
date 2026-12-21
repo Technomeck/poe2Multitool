@@ -61,7 +61,7 @@ pub struct Lazy<T: Send + Sync + 'static> {
 }
 
 impl<T: Send + Sync + 'static> Lazy<T> {
-    const fn new() -> Self {
+    pub const fn new() -> Self {
         Self { state: Mutex::new(Load::NotLoaded) }
     }
 

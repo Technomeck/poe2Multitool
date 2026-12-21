@@ -1,0 +1,326 @@
+# Everything a runestone can offer (poe2db.tw/us/Runeshape_Combinations, Dec 2026), as written in the game:
+# group | reward
+Currency | 1x Krillson's Bay Key
+Currency | 1x Mirror of Kalandra
+Currency | 1x Hinekora's Lock
+Currency | 3x Perfect Chaos Orb
+Currency | 3x Perfect Exalted Orb
+Currency | 10x Divine Orb
+Currency | 3x Orb of Annulment
+Currency | 3x Orb of Chance
+Currency | 1x Perfect Flux
+Currency | 3x Perfect Regal Orb
+Currency | 3x Perfect Orb of Transmutation
+Currency | 3x Perfect Orb of Augmentation
+Currency | 2x Orb of Annulment
+Currency | 1x Aldur's Saga
+Currency | 10x Chaos Orb
+Currency | 1x Thaumaturgic Flux (Level 20)
+Currency | 1x Orb of Annulment
+Currency | 2x Orb of Chance
+Currency | 1x Perfect Chaos Orb
+Currency | 3x Divine Orb
+Currency | 1x Void Flux
+Currency | 1x Perfect Exalted Orb
+Currency | 1x Crackling Flux
+Currency | 1x Blazing Flux
+Currency | 1x Chilling Flux
+Currency | 1x Olroth's Saga
+Currency | 1x Vorana's Saga
+Currency | 1x Uhtred's Saga
+Currency | 1x Medved's Saga
+Currency | 3x Greater Regal Orb
+Currency | 3x Greater Chaos Orb
+Currency | 3x Greater Exalted Orb
+Currency | 1x Thaumaturgic Flux (Level 19)
+Currency | 2x Divine Orb
+Currency | 3x Chaos Orb
+Currency | 1x Perfect Jeweller's Orb
+Currency | 1x Orb of Chance
+Currency | 3x Greater Orb of Transmutation
+Currency | 3x Greater Orb of Augmentation
+Currency | 5x Random Currency
+Currency | 1x Divine Orb
+Currency | 1x Greater Chaos Orb
+Currency | 1x Greater Exalted Orb
+Currency | 1x Greater Regal Orb
+Currency | 1x Greater Jeweller's Orb
+Currency | 2x Chaos Orb
+Currency | 3x Orb of Alchemy
+Currency | 3x Gemcutter's Prism
+Currency | 3x Glassblower's Bauble
+Currency | 3x Exalted Orb
+Currency | 1x Thaumaturgic Flux (Level 18)
+Currency | 1x Thaumaturgic Flux (Level 17)
+Currency | 1x Thaumaturgic Flux (Level 16)
+Currency | 1x Thaumaturgic Flux (Level 15)
+Currency | 1x Thaumaturgic Flux (Level 14)
+Currency | 1x Thaumaturgic Flux (Level 13)
+Currency | 1x Thaumaturgic Flux (Level 12)
+Currency | 1x Thaumaturgic Flux (Level 11)
+Currency | 1x Thaumaturgic Flux (Level 10)
+Currency | 1x Thaumaturgic Flux (Level 9)
+Currency | 1x Thaumaturgic Flux (Level 8)
+Currency | 1x Thaumaturgic Flux (Level 7)
+Currency | 1x Thaumaturgic Flux (Level 6)
+Currency | 1x Thaumaturgic Flux (Level 5)
+Currency | 1x Orb of Alchemy
+Currency | Verisium Pile
+Currency | 1x Greater Orb of Transmutation
+Currency | 2x Glassblower's Bauble
+Currency | 1x Greater Orb of Augmentation
+Currency | 6x Blacksmith's Whetstone
+Currency | 6x Arcanist's Etcher
+Currency | 6x Armourer's Scrap
+Currency | 1x Lesser Jeweller's Orb
+Currency | 3x Regal Orb
+Currency | 1x Chaos Orb
+Currency | 2x Exalted Orb
+Currency | 3x Artificer's Orb
+Currency | 4x Blacksmith's Whetstone
+Currency | 4x Arcanist's Etcher
+Currency | 4x Armourer's Scrap
+Currency | 2x Regal Orb
+Currency | 1x Gemcutter's Prism
+Currency | 1x Glassblower's Bauble
+Currency | 2x Orb of Transmutation
+Currency | 2x Orb of Augmentation
+Currency | 2x Artificer's Orb
+Currency | 1x Regal Orb
+Currency | 2x Arcanist's Etcher
+Currency | 2x Armourer's Scrap
+Currency | 1x Exalted Orb
+Currency | 1x Artificer's Orb
+Currency | 1x Orb of Transmutation
+Currency | 1x Orb of Augmentation
+Gems | 1x Uncut Skill Gem (Level 20)
+Gems | 1x Uncut Spirit Gem (Level 20)
+Gems | Skill Level 20: Rain of Blades
+Gems | Skill Level 20: Wardbound Minions
+Gems | Skill Level 20: Voltaic Barrier
+Gems | Skill Level 20: Hollow Shell
+Gems | Skill Level 20: Explosive Transmutation
+Gems | Skill Level 20: Animus Splinters
+Gems | Skill Level 20: Skyfall
+Gems | Skill Level 20: Triskelion Cascade
+Gems | Skill Level 20: Runic Reprieve
+Gems | Skill Level 20: Leylines
+Gems | Skill Level 20: Animus Exchange
+Gems | Skill Level 20: Verisium Manifestations
+Gems | Skill Level 20: Powered by Verisium
+Gems | Skill Level 20: Remnants of Kalguur
+Gems | Skill Level 20: Grim Pillars
+Gems | Skill Level 20: Bitter Dead
+Gems | Skill Level 20: Conductive Runes
+Gems | Skill Level 20: Repulsion
+Gems | Skill Level 20: Frostflame Nova
+Gems | Skill Level 20: Fragments Of The Past
+Gems | Skill Level 20: Eternal March
+Gems | Skill Level 20: Detonate Living
+Gems | 1x Uncut Skill Gem (Level 19)
+Gems | 1x Uncut Spirit Gem (Level 19)
+Gems | Support: Healing Runes
+Gems | Skill: Skyfall
+Gems | Skill: Triskelion Cascade
+Gems | Skill: Runic Reprieve
+Gems | Skill: Leylines
+Gems | Skill: Animus Exchange
+Gems | 2x Gemcutter's Prism
+Gems | Skill: Rain of Blades
+Gems | Support: Runic Infusion
+Gems | Support: Runic Extraction
+Gems | Support: Fist Of Kalguur
+Gems | Skill: Wardbound Minions
+Gems | Skill: Voltaic Barrier
+Gems | Skill: Hollow Shell
+Gems | Skill: Explosive Transmutation
+Gems | Skill: Animus Splinters
+Gems | Support: Scouring Flame
+Gems | Support: Runeforged Blades
+Gems | Skill: Verisium Manifestations
+Gems | Skill: Powered by Verisium
+Gems | Skill: Remnants of Kalguur
+Gems | Skill: Grim Pillars
+Gems | Skill: Bitter Dead
+Gems | Support: Concussive Runes
+Gems | Skill: Conductive Runes
+Gems | Skill: Repulsion
+Gems | Skill: Frostflame Nova
+Gems | Skill: Fragments Of The Past
+Gems | Skill: Eternal March
+Gems | Skill: Detonate Living
+Gems | Uncut Spirit Gem
+Gems | Uncut Support Gem
+Gems | Uncut Skill Gem
+Alloys | 1x The Runefather's Alloy
+Alloys | 1x The Runebinder's Alloy
+Alloys | 1x Transcendent Alloy
+Alloys | 1x Celestial Alloy
+Alloys | 1x Sovereign Alloy
+Alloys | 1x Mystic Alloy
+Alloys | 1x Prismatic Alloy
+Alloys | 1x Swift Alloy
+Alloys | 1x Cyclonic Alloy
+Alloys | 1x Expansive Alloy
+Alloys | 1x Protective Alloy
+Alloys | 1x Adaptive Alloy
+Alloys | 2x Runic Alloy
+Alloys | 1x Runic Alloy
+Runes | 1x Aldur's Legacy
+Runes | 1x Medved's Boon
+Runes | 1x Uhtred's Boon
+Runes | 1x Vorana's Boon
+Runes | 1x Olroth's Boon
+Runes | 1x Serle's Triumph
+Runes | 1x Uhtred's Sidereus
+Runes | 1x Medved's Tending
+Runes | 1x Kolr's Hunt
+Runes | 1x Thrud's Might
+Runes | 1x Katla's Gloom
+Runes | 1x Vorana's Carnage
+Runes | 1x Cadigan's Epiphany
+Runes | 1x Betrayal of Aldur
+Runes | 1x Astrid's Creativity
+Runes | 1x Ire of Aldur
+Runes | 1x Passion of Aldur
+Runes | 1x Breath of Aldur
+Runes | 1x Farrul's Rune of the Chase
+Runes | 1x Hedgewitch Assandra's Rune of Wisdom
+Runes | 1x Countess Seske's Rune of Archery
+Runes | 1x Thane Girt's Rune of Wildness
+Runes | 1x Courtesan Mannan's Rune of Cruelty
+Runes | 1x Saqawal's Rune of Memory
+Runes | 1x Thane Grannell's Rune of Mastery
+Runes | 1x Perfect Orb of Transmutation
+Runes | 1x Perfect Orb of Augmentation
+Runes | 1x Farrul's Rune of Grace
+Runes | 1x Fenumus' Rune of Agony
+Runes | 1x Saqawal's Rune of the Sky
+Runes | 1x The Greatwolf's Rune of Willpower
+Runes | 1x The Greatwolf's Rune of Claws
+Runes | 1x Thane Leld's Rune of Spring
+Runes | 1x Lady Hestra's Rune of Winter
+Runes | 1x Thane Myrk's Rune of Summer
+Runes | 1x Fenumus' Rune of Draining
+Runes | 1x Fenumus' Rune of Spinning
+Runes | 1x Craiceann's Rune of Recovery
+Runes | 1x Farrul's Rune of the Hunt
+Runes | 1x Saqawal's Rune of Erosion
+Runes | 1x Craiceann's Rune of Warding
+Runes | 1x Masterwork Rune
+Runes | 1x Warding Rune of Hollowing
+Runes | 1x Warding Rune of Bodyguards
+Runes | 1x Warding Rune of Equinox
+Runes | 1x Warding Rune of Obsession
+Runes | 1x Warding Rune of Armature
+Runes | 1x Ancient Rune of Witchcraft
+Runes | 1x Ancient Rune of Decay
+Runes | 1x Ancient Rune of Discovery
+Runes | 1x Ancient Rune of Control
+Runes | 1x Ancient Rune of Prowess
+Runes | 1x Ancient Rune of Shattering
+Runes | 1x Ancient Rune of the Titan
+Runes | 1x Rune of Confrontation
+Runes | 1x Rune of Vital Flame
+Runes | 1x Ancient Rune of Mechanism
+Runes | 1x Ancient Rune of Blades
+Runes | 1x Ancient Rune of Extraction
+Runes | 1x Ancient Rune of Dueling
+Runes | 1x Ancient Rune of Retaliation
+Runes | 1x Ancient Rune of Detonation
+Runes | 1x Ancient Rune of Animosity
+Runes | 1x Ancient Rune of the Horde
+Runes | 1x Ancient Rune of Splinters
+Runes | 1x Rune of Reach
+Runes | 1x Rune of Consistency
+Runes | 1x Rune of the Blossom
+Runes | 1x Rune of the Prism
+Runes | 1x Rune of Foundations
+Runes | 1x Rune of Accumulation
+Runes | 1x Rune of Renown
+Runes | 1x Rune of Culmination
+Runes | 1x Rune of Liberation
+Runes | 1x Rune of the Hunt
+Runes | 1x Rune of Vitality
+Runes | 1x Warding Rune of Symbiosis
+Runes | 1x Warding Rune of Salvaging
+Runes | 1x Warding Rune of Annihilation
+Runes | 1x Warding Rune of Heart
+Runes | 1x Warding Rune of Glancing
+Runes | 1x Warding Rune of Stability
+Runes | 1x Warding Rune of Nourishment
+Runes | 1x Warding Rune of Courage
+Runes | 1x Warding Rune of Desperation
+Runes | 1x Warding Rune of Disintegration
+Runes | 1x Warding Rune of Protection
+Runes | 1x Warding Rune of Reinforcement
+Runes | 1x Greater Charging Rune
+Runes | 1x Greater Ward Rune
+Runes | 1x Greater Stone Rune
+Runes | 1x Greater Robust Rune
+Runes | 1x Greater Inspiration Rune
+Runes | 1x Greater Mind Rune
+Runes | 1x Greater Storm Rune
+Runes | 1x Greater Rebirth Rune
+Runes | 1x Greater Body Rune
+Runes | 1x Greater Resolve Rune
+Runes | 1x Greater Desert Rune
+Runes | 1x Greater Iron Rune
+Runes | 1x Greater Adept Rune
+Runes | 1x Greater Glacial Rune
+Runes | 1x Greater Vision Rune
+Runes | 1x Charging Rune
+Runes | 1x Ward Rune
+Runes | 1x Stone Rune
+Runes | 1x Robust Rune
+Runes | 1x Inspiration Rune
+Runes | 1x Mind Rune
+Runes | 1x Storm Rune
+Runes | 1x Rebirth Rune
+Runes | 1x Body Rune
+Runes | 1x Resolve Rune
+Runes | 1x Desert Rune
+Runes | 1x Iron Rune
+Runes | 1x Adept Rune
+Runes | 1x Glacial Rune
+Runes | 1x Vision Rune
+Runes | 1x Lesser Charging Rune
+Runes | 1x Lesser Ward Rune
+Runes | 1x Lesser Mind Rune
+Runes | 1x Lesser Body Rune
+Runes | 1x Lesser Stone Rune
+Runes | 1x Lesser Robust Rune
+Runes | 1x Lesser Inspiration Rune
+Runes | 1x Lesser Storm Rune
+Runes | 1x Lesser Rebirth Rune
+Runes | 1x Lesser Resolve Rune
+Runes | 1x Lesser Desert Rune
+Runes | 1x Lesser Iron Rune
+Runes | 1x Lesser Adept Rune
+Runes | 1x Lesser Glacial Rune
+Runes | 1x Lesser Vision Rune
+Runes | 2x Blacksmith's Whetstone
+Uniques | Very Rare Unique item
+Uniques | Rare Unique Item
+Uniques | Unique Ring
+Uniques | Unique Belt
+Uniques | Unique Amulet
+Uniques | Unique Jewellery
+Uniques | Unique Sword
+Uniques | Unique Wand
+Uniques | Unique Two Hand Mace
+Uniques | Unique Talisman
+Uniques | Unique Staff
+Uniques | Unique Spear
+Uniques | Unique Shield
+Uniques | Unique Sceptre
+Uniques | Unique Quiver
+Uniques | Unique Quarterstaff
+Uniques | Unique One Hand Mace
+Uniques | Unique Focus
+Uniques | Unique Crossbow
+Uniques | Unique Bow
+Uniques | Unique Helmet
+Uniques | Unique Gloves
+Uniques | Unique Boots
+Uniques | Unique Body Armour

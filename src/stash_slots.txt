@@ -1,0 +1,328 @@
+# Slots of the special stash tabs on a 1920x1080 screenshot: x y [B = double size] name.
+# "*" = a free slot for any item, "a / b" = two items with the same icon (which one is unknown).
+@Currency
+64 180 Orb of Transmutation
+124 180 Greater Orb of Transmutation
+185 180 Perfect Orb of Transmutation
+64 247 Orb of Augmentation
+124 247 Greater Orb of Augmentation
+185 247 Perfect Orb of Augmentation
+64 315 Regal Orb
+124 315 Greater Regal Orb
+185 315 Perfect Regal Orb
+64 382 Exalted Orb
+124 382 Greater Exalted Orb
+185 382 Perfect Exalted Orb
+64 449 Chaos Orb
+124 449 Greater Chaos Orb
+185 449 Perfect Chaos Orb
+266 180 Orb of Alchemy
+333 180 Vaal Orb
+401 180 Orb of Annulment
+266 247 Orb of Chance
+333 247 Fracturing Orb
+401 247 Divine Orb
+300 315 Mirror of Kalandra
+367 315 Hinekora's Lock
+482 180 Lesser Jeweller's Orb
+543 180 Greater Jeweller's Orb
+603 180 Perfect Jeweller's Orb
+603 247 Artificer's Orb
+468 335 Arcanist's Etcher
+536 335 Armourer's Scrap
+604 335 Blacksmith's Whetstone
+536 403 Glassblower's Bauble
+604 403 Gemcutter's Prism
+604 490 Scroll of Wisdom
+232 578 Transmutation Shard
+300 578 Regal Shard
+367 578 Chance Shard
+434 578 Artificer's Shard
+151 652 *
+212 652 *
+272 652 *
+333 652 *
+394 652 *
+454 652 *
+515 652 *
+151 713 *
+212 713 *
+272 713 *
+333 713 *
+394 713 *
+454 713 *
+515 713 *
+@Runen
+64 228 Lesser Desert Rune
+124 228 Desert Rune
+185 228 Greater Desert Rune
+273 228 Lesser Glacial Rune
+333 228 Glacial Rune
+395 228 Greater Glacial Rune
+482 228 Lesser Storm Rune
+542 228 Storm Rune
+603 228 Greater Storm Rune
+64 296 Lesser Iron Rune
+124 296 Iron Rune
+185 296 Greater Iron Rune
+273 296 Lesser Body Rune
+333 296 Body Rune
+395 296 Greater Body Rune
+482 296 Lesser Mind Rune
+542 296 Mind Rune
+603 296 Greater Mind Rune
+64 363 Lesser Rebirth Rune
+124 363 Rebirth Rune
+185 363 Greater Rebirth Rune
+273 363 Lesser Inspiration Rune
+333 363 Inspiration Rune
+395 363 Greater Inspiration Rune
+482 363 Lesser Stone Rune
+542 363 Stone Rune
+603 363 Greater Stone Rune
+64 430 Lesser Robust Rune
+124 430 Robust Rune
+185 430 Greater Robust Rune
+273 430 Lesser Adept Rune
+333 430 Adept Rune
+395 430 Greater Adept Rune
+482 430 Lesser Resolve Rune
+542 430 Resolve Rune
+603 430 Greater Resolve Rune
+168 498 Lesser Ward Rune
+229 498 Ward Rune
+290 498 Greater Ward Rune
+499 498 Greater Charging Rune
+64 580 Greater Rune of Leadership
+131 580 Greater Rune of Tithing
+198 580 Greater Rune of Alacrity
+266 580 Greater Rune of Nobility
+468 580 Farrul's Rune of the Hunt
+536 580 Thane Myrk's Rune of Summer
+604 580 Lady Hestra's Rune of Winter
+64 647 Thane Leld's Rune of Spring
+131 647 Fenumus' Rune of Agony
+198 647 Thane Girt's Rune of Wildness
+266 647 Hedgewitch Assandra's Rune of Wisdom
+333 647 Saqawal's Rune of the Sky
+401 647 The Greatwolf's Rune of Willpower
+468 647 Craiceann's Rune of Recovery
+536 647 Craiceann's Rune of Warding
+604 647 Countess Seske's Rune of Archery
+64 714 Saqawal's Rune of Erosion
+131 714 Saqawal's Rune of Memory
+198 714 The Greatwolf's Rune of Claws
+266 714 Courtesan Mannan's Rune of Cruelty
+333 714 Thane Grannell's Rune of Mastery
+401 714 Fenumus' Rune of Spinning
+468 714 Fenumus' Rune of Draining
+536 714 Farrul's Rune of Grace
+604 714 Farrul's Rune of the Chase
+@Runen 2
+64 228 Warding Rune of Reinforcement
+131 228 Warding Rune of Protection
+198 228 Warding Rune of Disintegration
+266 228 Warding Rune of Symbiosis
+333 228 Warding Rune of Stability
+401 228 Warding Rune of Glancing
+468 228 Warding Rune of Armature
+536 228 Warding Rune of Obsession
+604 228 Warding Rune of Equinox
+64 296 Warding Rune of Desperation
+131 296 Warding Rune of Courage
+198 296 Warding Rune of Nourishment
+266 296 Warding Rune of Heart
+333 296 Warding Rune of Annihilation
+401 296 Warding Rune of Salvaging
+502 296 Warding Rune of Bodyguards
+570 296 Warding Rune of Hollowing
+64 369 Ancient Rune of Splinters / Ancient Rune of Extraction
+131 369 Ancient Rune of Blades / Ancient Rune of Dueling
+198 369 Ancient Rune of Mechanism / Ancient Rune of the Titan
+266 369 Ancient Rune of Shattering
+333 369 Ancient Rune of Prowess
+401 369 Ancient Rune of Control
+468 369 Ancient Rune of Discovery
+536 369 Ancient Rune of Decay
+604 369 Ancient Rune of Witchcraft
+64 437 Ancient Rune of the Horde
+131 437 Ancient Rune of Animosity
+198 437 Ancient Rune of Detonation
+266 437 Ancient Rune of Retaliation
+333 437 Ancient Rune of Splinters / Ancient Rune of Extraction
+401 437 Ancient Rune of Blades / Ancient Rune of Dueling
+468 437 Ancient Rune of Mechanism / Ancient Rune of the Titan
+64 504 Rune of Vitality
+131 504 Rune of the Hunt
+198 504 Rune of Liberation
+266 504 Rune of Culmination
+333 504 Rune of Renown
+401 504 Rune of Accumulation
+468 504 Rune of Foundations
+536 504 Rune of the Prism
+604 504 Rune of the Blossom
+64 572 Rune of Consistency
+131 572 Rune of Reach
+198 572 Rune of Vital Flame
+266 572 Rune of Confrontation
+131 647 Passion of Aldur
+198 647 Breath of Aldur
+266 647 Ire of Aldur
+333 647 Betrayal of Aldur
+401 647 Serle's Triumph
+468 647 Cadigan's Epiphany
+536 647 Astrid's Creativity
+64 714 Uhtred's Sidereus
+131 714 Kolr's Hunt
+198 714 Vorana's Carnage
+266 714 Thrud's Might
+333 714 Medved's Tending
+401 714 Katla's Gloom
+468 714 Masterwork Rune
+604 714 Aldur's Legacy
+@Soul Cores
+97 238 Soul Core of Topotante
+165 238 Soul Core of Tacati
+232 238 Soul Core of Opiloti
+300 238 Soul Core of Jiquani
+367 238 Soul Core of Zalatl
+434 238 Soul Core of Citaqualotl
+502 238 Soul Core of Puhuarte
+570 238 Soul Core of Tzamoto
+97 305 Soul Core of Xopec
+165 305 Soul Core of Quipolatl
+232 305 Soul Core of Ticaba
+300 305 Soul Core of Atmohua
+367 305 Soul Core of Cholotl
+434 305 Soul Core of Zantipi
+502 305 Soul Core of Azcapa
+97 393 Atmohua's Soul Core of Retreat
+165 393 Hayoxi's Soul Core of Heatproofing
+232 393 Zalatl's Soul Core of Insulation
+300 393 Topotante's Soul Core of Dampening
+367 393 Cholotl's Soul Core of War
+434 393 Quipolatl's Soul Core of Flow
+502 393 Tzamoto's Soul Core of Ferocity
+570 393 Uromoti's Soul Core of Attenuation
+131 460 Opiloti's Soul Core of Assault
+198 460 Guatelitzi's Soul Core of Endurance
+266 460 Xopec's Soul Core of Power
+333 460 Estazunti's Soul Core of Convalescence
+401 460 Tacati's Soul Core of Affliction
+468 460 Xipocado's Soul Core of Dominion
+536 460 Citaqualotl's Soul Core of Foulness
+131 548 Jiquani's Soul Core of Automation
+198 548 Jiquani's Soul Core of Malediction
+266 548 Jiquani's Soul Core of Targeting
+333 548 Jiquani's Soul Core of Rallying
+401 548 Jiquani's Soul Core of Radiance
+468 548 Jiquani's Soul Core of Severing
+536 548 Jiquani's Soul Core of Rippling
+165 615 Jiquani's Soul Core of Quaking
+232 615 Jiquani's Soul Core of Munitions
+300 615 Jiquani's Soul Core of Snares
+367 615 Jiquani's Soul Core of Abundance
+434 615 Jiquani's Soul Core of Squalls
+502 615 Jiquani's Soul Core of Thundering
+232 703 Atziri's Soul Core of Devotion
+300 703 Atziri's Soul Core of Vitality
+367 703 Atziri's Soul Core of Alacrity
+434 703 Atziri's Soul Core of Inoculation
+@Idole
+97 251 Snake Idol
+165 251 Primate Idol
+232 251 Owl Idol
+300 251 Cat Idol
+367 251 Wolf Idol
+434 251 Boar Idol
+502 251 Bear Idol
+570 251 Ox Idol
+165 332 Stag Idol
+232 332 Rabbit Idol
+367 332 Panther Idol
+434 332 Stoat Idol
+502 332 Hawk Idol
+131 447 Idol of Sirrius
+198 447 Idol of Thruldana
+266 447 Idol of Grold
+333 447 Idol of Eeshta
+401 447 Idol of Egrin
+468 447 Idol of Maxarius
+536 447 Idol of Ralakesh
+131 561 Idol of Greust
+198 561 Idol of Yeena
+333 561 Idol of Oak
+401 561 Idol of Alira
+468 561 Idol of Kraityn
+536 561 Idol of Silk
+266 676 Idol of the Sycophant
+333 676 Idol of the Martyr
+401 676 Idol of the Pharisee
+@Ancient Augments
+232 241 Amanamu's Gaze
+300 241 Tecrod's Gaze
+367 241 Kurgal's Gaze
+434 241 Ulaman's Gaze
+232 355 Guatelitzi's Thesis
+300 355 Citaqualotl's Thesis
+367 355 Jiquani's Thesis
+434 355 Quipolatl's Thesis
+232 585 Emergent Vigour
+300 585 Emergent Possibility
+367 585 Emergent Protection
+434 585 Emergent Instinct
+232 700 Carved Cunning
+300 700 Carved Majesty
+367 700 Carved Mischief
+434 700 Carved Tenacity
+333 470 Raven-Touched Shard
+@Catalysts
+300 256 Breach Splinter
+367 256 Breachstone
+165 463 Flesh Catalyst
+232 463 Neural Catalyst
+300 463 Adaptive Catalyst
+367 463 Uul-Netol's Catalyst
+434 463 Xoph's Catalyst
+502 463 Tul's Catalyst
+165 618 Refined Flesh Catalyst
+232 618 Refined Neural Catalyst
+300 618 Refined Adaptive Catalyst
+367 618 Refined Uul-Netol's Catalyst
+434 618 Refined Xoph's Catalyst
+502 618 Refined Tul's Catalyst
+131 531 Esh's Catalyst
+198 531 Chayula's Catalyst
+266 531 Carapace Catalyst
+333 531 Reaver Catalyst
+401 531 Sibilant Catalyst
+468 531 Skittering Catalyst
+536 531 Necrotic Catalyst
+131 685 Refined Esh's Catalyst
+198 685 Refined Chayula's Catalyst
+266 685 Refined Carapace Catalyst
+333 685 Refined Reaver Catalyst
+401 685 Refined Sibilant Catalyst
+468 685 Refined Skittering Catalyst
+536 685 Refined Necrotic Catalyst
+333 350 B Breachlord Sac
+@Fragmente
+272 261 Ancient Crisis Fragment
+333 261 Weathered Crisis Fragment
+394 261 Faded Crisis Fragment
+272 671 Deadly Fate
+333 671 Cowardly Fate
+394 671 Victorious Fate
+112 349 Breach Splinter
+179 349 Breachstone
+333 349 Origin Spark
+84 570 An Audience with the King
+272 570 Call of the Shadows
+360 570 Simulacrum Splinter
+427 570 Simulacrum
+495 570 Raven's Reflection
+582 570 Kulemak's Invitation
+144 443 B Breachlord Sac
+333 443 B Origin Cradle
+520 320 B Shattered Triskelion
+520 443 B The Triskelion Reforged

@@ -19,6 +19,8 @@ pub enum Action {
     RitualLoot,
     RevealMods,
     RuneRewards,
+    Essences,
+    Expedition,
     Instilling,
     Dashboard,
     /// Esc pressed while an overlay is open (not swallowed; the game still gets it).

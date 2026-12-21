@@ -5,11 +5,15 @@ Nicht mit Grinding Gear Games verbunden.
 
 | Feature | Standard-Hotkey | Was passiert |
 |---|---|---|
-| Price Check | `Ctrl+E` | Item unter der Maus wird kopiert; Marktpreis (poe.ninja) bzw. Live-Suche auf der offiziellen Trade-Seite |
-| Ritual Loot | `F5` | Werte der Ritual-Belohnungen (Omens), Hervorhebung ab einstellbarer Schwelle |
-| Reveal Mods | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
-| Rune Rewards | `F6` | Marktwerte aller Runen |
-| Instilling | `Ctrl+Shift+CapsLock` | Welche Liquid Emotions ergeben welches Notable, inkl. Kosten |
+| Preis-Check | `Ctrl+E` | Item unter der Maus wird kopiert; Marktpreis (poe.ninja) bzw. Live-Suche auf der offiziellen Trade-Seite |
+| Ritual-Belohnungen | `F5` | Werte der Ritual-Belohnungen (Omens), Hervorhebung ab einstellbarer Schwelle |
+| Verborgene Mods (Abyss) | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
+| Runen-Belohnungen (Expedition) | `F6` | Wert jeder Belohnung im Runeshape-Fenster, auch Skill- und Support-Gems („~“ = geschätzt) |
+| Stash-Ninja | `F10` | Im offenen Truhen-Tab: Marktwert pro Stück auf jedem handelbaren Item (Currency, Fragmente, Runen, Omens, Uncut Gems …) und Gesamtwert des Tabs; im Dashboard der letzte Wert jedes Tabs mit Zeitpunkt |
+| Map-Tracker | – | Spielzeit, Maps pro Tag und Zeit pro Map aus der Logdatei des Spiels, mit Graphen |
+| Inseln & Sagas (Expedition) | `F11` | Weltkarte, Maus auf „Uncharted Waters“: was hinter den Island Rumours steckt, ob sich das Logbook lohnt und welche Saga man benutzt oder verkauft |
+| Amulett-Instilling (Delirium) | `Ctrl+Shift+CapsLock` | Welche Liquid Emotions ergeben welches Notable, inkl. Kosten |
+| Build-Vergleich | – | Dashboard: deinen poe.ninja-Charakter mit einem anderen vergleichen, fertige Anfrage für Claude kopieren |
 | Dashboard | `Ctrl+Shift+F12` | Hauptfenster ein/aus |
 
 `Esc` schließt ein offenes Overlay. Hotkeys greifen nur, wenn PoE2 im Vordergrund ist.
@@ -18,7 +22,7 @@ Das Spiel bitte im Modus **Windowed Fullscreen** spielen.
 ## Performance
 
 - Das Fenster ist versteckt, solange kein Overlay offen ist: dann wird nichts gezeichnet, ~0 % CPU.
-- egui zeichnet nur bei Eingaben neu (keine Dauer-Animationen), OpenGL-Renderer (glow).
+- egui zeichnet nur bei Eingaben neu (keine Dauer-Animationen, nur die kurze, abschaltbare Startanimation), OpenGL-Renderer (glow).
 - Preise werden einmal geladen und 30 min im Speicher/auf der Platte gecacht; Icons nur für sichtbare Zeilen.
 - Bildschirmaufnahme und OCR laufen nur auf Tastendruck.
 

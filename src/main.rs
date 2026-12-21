@@ -1,9 +1,12 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod builds;
 mod capture;
 mod controller;
 mod economy;
+mod essences;
+mod expedition;
 mod gamedata;
 mod hotkeys;
 mod http;
@@ -11,20 +14,24 @@ mod icon;
 mod icons;
 mod item;
 mod logger;
+mod maptracker;
 mod ocr;
 mod ratelimit;
 mod ritual;
 mod runes;
 mod settings;
+mod sound;
+mod stash;
 mod theme;
 mod trade;
 mod updater;
+mod watch;
 mod win;
 
 use eframe::egui;
 
 fn main() -> eframe::Result<()> {
-    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes> <screenshot> <report.txt>
+    // Calibration helper: poe2-multitool.exe --test-scan <ritual|runes|essences|stash|expedition> <screenshot> <report.txt>
     let args: Vec<String> = std::env::args().collect();
     if args.len() == 5 && args[1] == "--test-scan" {
         let report = test_scan(&args[2], &args[3]).unwrap_or_else(|e| format!("FEHLER: {e}"));
@@ -73,12 +80,19 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
     let _ = writeln!(out, "{kind} scan of {path} ({}x{}), league {league}", img.w, img.h);
     match kind {
         "runes" => {
-            let r = runes::scan(&img, (0, 0), &eco)?;
-            let _ = writeln!(out, "title found: {}, text right edge: {}", r.found_title, r.text_right);
+            let r = runes::scan(&img, (0, 0), &league, &eco)?;
+            let _ = writeln!(out, "text right edge: {}", r.text_right);
             for l in &r.debug_lines {
                 let _ = writeln!(out, "  ocr {l}");
             }
+            if let Some(g) = r.rows.iter().find_map(|r| r.gem.clone()).filter(|_| std::env::var("PRICE_GEM").is_ok()) {
+                let _ = writeln!(out, "trade price of {g:?}: {:?}", runes::gem_price(&league, &g, &eco).map(|v| v.map(|d| eco.format(d))));
+            }
             for row in r.rows {
+                if let Some(g) = &row.gem {
+                    let _ = writeln!(out, "y={:4} gem {:?} level {} support {} ~{}", row.y, g.name, g.level, g.support, eco.format(row.value_div.unwrap_or(0.0)));
+                    continue;
+                }
                 let _ = writeln!(
                     out,
                     "y={:4} h={:2}  {}x '{}' -> {} = {}",
@@ -87,9 +101,44 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
                     row.qty,
                     row.ocr_name,
                     row.item.as_ref().map_or("-".into(), |i| i.name.clone()),
-                    row.value_div.map_or("-".into(), |v| eco.format(v))
+                    row.value_div.map_or("-".into(), |v| format!("{}{}", if row.rough { "~" } else { "" }, eco.format(v)))
                 );
             }
+        }
+        "expedition" => {
+            let r = expedition::scan(&img, (0, 0))?;
+            for l in &r.debug_lines {
+                let _ = writeln!(out, "  {l}");
+            }
+            for h in &r.hits {
+                let _ = writeln!(out, "{:?} -> {:?}", h.ocr, h.rumour.map(|r| (r.text, r.island, r.rating)));
+            }
+            let _ = writeln!(out, "logbook {:?}, {:?}", r.logbook, r.verdict());
+            for s in &expedition::SAGAS {
+                let _ = writeln!(out, "{}: {:?}", s.name, expedition::advice(s, &eco));
+            }
+        }
+        "essences" => {
+            let r = essences::scan(&img, (0, 0), &eco)?;
+            for l in &r.debug_lines {
+                let _ = writeln!(out, "  {l}");
+            }
+            for c in &r.cells {
+                let price = c.item.as_ref().map_or("-".into(), |i| eco.format(i.div));
+                let _ = writeln!(out, "({:4},{:4}) {:?}x {} = {}{price}", c.x, c.y, c.count, c.name, if c.rough { "~" } else { "" });
+            }
+            let _ = writeln!(out, "tab {:?}, all {} = {}", r.tab, r.owned.len(), eco.format(r.total()));
+        }
+        "stash" => {
+            let t = std::time::Instant::now();
+            let r = stash::scan(&img, (0, 0), &eco)?;
+            for l in &r.debug_lines {
+                let _ = writeln!(out, "  {l}");
+            }
+            for c in &r.owned {
+                let _ = writeln!(out, "{:?}x {} = {}{}", c.count, c.name, if c.rough { "~" } else { "" }, eco.format(c.value()));
+            }
+            let _ = writeln!(out, "SUM {} ({} items) in {:?}", eco.format(r.total()), r.owned.len(), t.elapsed());
         }
         "ritual" => {
             let db = ritual::icon_db(&eco, |_, _| {})?;
@@ -102,7 +151,7 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
                 }
             }
         }
-        _ => return Err("Art muss ritual oder runes sein".into()),
+        _ => return Err("Art muss ritual, runes, essences, stash oder expedition sein".into()),
     }
     Ok(out)
 }

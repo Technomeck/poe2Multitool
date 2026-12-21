@@ -13,6 +13,16 @@ pub struct Image {
 }
 
 impl Image {
+    /// Paints a rectangle black (our own overlay in a screenshot).
+    pub fn blank(&mut self, r: Rect) {
+        let clamp = |v: i32, max: u32| v.clamp(0, max as i32) as usize;
+        let (x0, x1) = (clamp(r.x, self.w), clamp(r.x + r.w, self.w));
+        for y in clamp(r.y, self.h)..clamp(r.y + r.h, self.h) {
+            let row = y * self.w as usize;
+            self.bgra[(row + x0) * 4..(row + x1) * 4].fill(0);
+        }
+    }
+
     #[allow(dead_code)] // for the Ritual/Rune grid scans (calibrated from screenshots)
     pub fn crop(&self, x: u32, y: u32, w: u32, h: u32) -> Image {
         let x = x.min(self.w);

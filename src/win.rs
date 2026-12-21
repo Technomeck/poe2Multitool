@@ -163,6 +163,22 @@ pub fn set_overlay_style(h: Hwnd, overlay: bool) {
     }
 }
 
+/// Lets mouse clicks pass through the overlay to the game below.
+pub fn set_click_through(h: Hwnd, on: bool) {
+    unsafe {
+        let ex = GetWindowLongPtrW(h.raw(), GWL_EXSTYLE);
+        let bits = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
+        let new_ex = if on { ex | bits } else { ex & !bits };
+        if new_ex != ex {
+            SetWindowLongPtrW(h.raw(), GWL_EXSTYLE, new_ex);
+        }
+        if on {
+            // a layered window can stay invisible until its opacity is set
+            let _ = SetLayeredWindowAttributes(h.raw(), COLORREF(0), 255, LWA_ALPHA);
+        }
+    }
+}
+
 /// Moves/resizes and shows the window without blocking the calling thread.
 pub fn show_at(h: Hwnd, r: Rect, overlay: bool) {
     unsafe {
@@ -282,12 +298,20 @@ pub fn key_down(vk: u16) -> bool {
     unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
 }
 
-/// Sends Ctrl+C (or Ctrl+Alt+C for the advanced item description) to the foreground window.
+fn send_keys(seq: &[INPUT]) {
+    unsafe {
+        SendInput(seq, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+/// Presses the keys for Ctrl+C (or Ctrl+Alt+C for the advanced item description) in the foreground window.
 /// Respects modifiers the user is still physically holding from the hotkey.
-pub fn send_copy(advanced: bool) {
+/// Returns true if Alt was pressed by us: it is still down and has to be released.
+fn send_copy(advanced: bool) -> bool {
     const VK_C: u16 = 0x43;
     let ctrl_held = key_down(VK_CONTROL.0);
     let shift_held = key_down(VK_SHIFT.0);
+    let press_alt = advanced && !key_down(VK_MENU.0);
     let mut seq = Vec::with_capacity(8);
     if shift_held {
         // Shift+Ctrl+C would not copy in game
@@ -296,36 +320,60 @@ pub fn send_copy(advanced: bool) {
     if !ctrl_held {
         seq.push(key_input(VK_CONTROL.0, false));
     }
-    if advanced {
+    if press_alt {
         seq.push(key_input(VK_MENU.0, false));
     }
     seq.push(key_input(VK_C, false));
     seq.push(key_input(VK_C, true));
-    if advanced {
-        seq.push(key_input(VK_MENU.0, true));
-    }
     if !ctrl_held {
         seq.push(key_input(VK_CONTROL.0, true));
     }
-    unsafe {
-        SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
+    send_keys(&seq);
+    press_alt
+}
+
+/// In the game Alt does two things: it shows the advanced description, which we copy, and it pins the
+/// item's popup ("pin_popups" in its settings), which nobody asked for. A second tap takes the pin away;
+/// if the player had pinned the popup before, it is pinned again afterwards.
+/// The game looks at the keys once per frame, so the presses must not be too short.
+fn undo_pin() {
+    const FRAMES: std::time::Duration = std::time::Duration::from_millis(45);
+    std::thread::sleep(FRAMES);
+    // not while the player is using Alt, and never into another program (Alt opens menus there)
+    if key_down(VK_MENU.0) || !is_game(unsafe { GetForegroundWindow() }) {
+        return;
     }
+    send_keys(&[key_input(VK_MENU.0, false)]);
+    std::thread::sleep(FRAMES);
+    send_keys(&[key_input(VK_MENU.0, true)]);
 }
 
 /// Copies the item under the cursor and returns the clipboard text, or None if nothing was copied.
 pub fn copy_item_text(advanced: bool) -> Option<String> {
     let before = clipboard_seq();
-    send_copy(advanced);
+    let alt = send_copy(advanced);
     let start = std::time::Instant::now();
-    while start.elapsed() < std::time::Duration::from_millis(500) {
+    let mut copied = false;
+    while !copied && start.elapsed() < std::time::Duration::from_millis(500) {
         std::thread::sleep(std::time::Duration::from_millis(15));
-        if clipboard_seq() != before {
-            // give the game a moment to finish writing
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            return read_clipboard_text();
+        copied = clipboard_seq() != before;
+    }
+    if copied {
+        // give the game a moment to finish writing
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let text = if copied { read_clipboard_text() } else { None };
+    if alt {
+        // at least one frame of the game has seen the key by now
+        send_keys(&[key_input(VK_MENU.0, true)]);
+        if text.is_some() {
+            // the price does not have to wait for this
+            std::thread::spawn(undo_pin);
+        } else {
+            undo_pin();
         }
     }
-    None
+    text
 }
 
 pub fn open_url(url: &str) {
@@ -378,4 +426,56 @@ pub fn spawn_activation_listener(on_signal: impl Fn() + Send + 'static) {
             }
         })
         .ok();
+}
+
+/// Full path of the program that owns the window (e.g. the game's exe).
+pub fn process_path(h: Hwnd) -> Option<String> {
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h.raw(), Some(&mut pid));
+        if pid == 0 {
+            return None;
+        }
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(proc);
+        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+/// Local time now as (year, month, day, hour, minute, second).
+pub fn local_time() -> (i64, i64, i64, i64, i64, i64) {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    (t.wYear as i64, t.wMonth as i64, t.wDay as i64, t.wHour as i64, t.wMinute as i64, t.wSecond as i64)
+}
+
+/// Plays a sound file (whatever Windows can play) and returns when it is over; at most 30 seconds.
+pub fn play_sound(file: &std::path::Path, volume: f32) -> Result<(), String> {
+    use windows::Media::Core::MediaSource;
+    use windows::Media::Playback::{MediaPlaybackState, MediaPlayer};
+    use windows::Storage::StorageFile;
+    let run = || -> windows::core::Result<()> {
+        let source = MediaSource::CreateFromStorageFile(&StorageFile::GetFileFromPathAsync(&HSTRING::from(file.as_os_str()))?.get()?)?;
+        source.OpenAsync()?.get()?;
+        let length = source.Duration()?.Value()?.Duration as u64 / 10_000;
+        let player = MediaPlayer::new()?;
+        // no entry in the media controls of Windows
+        player.CommandManager()?.SetIsEnabled(false)?;
+        player.SetVolume(volume.clamp(0.0, 1.0) as f64)?;
+        player.SetSource(&source)?;
+        player.Play()?;
+        let start = std::time::Instant::now();
+        // loading takes a moment, then until the end
+        while start.elapsed().as_millis() < (length + 1500).min(30_000) as u128 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let session = player.PlaybackSession()?;
+            if session.PlaybackState()? == MediaPlaybackState::Paused && session.Position()?.Duration > 0 {
+                break;
+            }
+        }
+        player.Close()
+    };
+    run().map_err(|e| e.message().to_string())
 }
