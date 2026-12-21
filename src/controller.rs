@@ -161,7 +161,8 @@ impl Shared {
 
     /// Like `show`, but `top_left` (screen pixels) overrides the automatic position.
     pub fn show_placed(&self, view: View, anchor: Option<(i32, i32)>, top_left: Option<(i32, i32)>) {
-        let user_scale = self.settings.read().unwrap().overlay_scale.clamp(0.6, 2.0);
+        // the main window keeps its size whatever the font size; overlays have to fit their content
+        let user_scale = if view == View::Dashboard { 1.0 } else { self.settings.read().unwrap().overlay_scale.clamp(0.6, 2.0) };
         let game = win::game_window().and_then(win::client_rect);
         let (ax, ay) = anchor.or(game.map(|g| g.center())).unwrap_or_else(win::cursor_pos);
         let (mon, dpi) = win::monitor_at(ax, ay);

@@ -503,7 +503,6 @@ impl App {
         }
         if (old.overlay_scale - new.overlay_scale).abs() > 0.001 {
             ctx.set_zoom_factor(new.overlay_scale.clamp(0.6, 2.0));
-            self.grow_window(old.overlay_scale, new.overlay_scale);
         }
         if old.colors != new.colors {
             theme::apply_palette(ctx, new.colors);
@@ -511,24 +510,6 @@ impl App {
         if old.league != new.league {
             self.ensure_economy();
         }
-    }
-
-    /// Keeps the main window the same size relative to its content when the size setting changes.
-    fn grow_window(&self, old: f32, new: f32) {
-        let (view, visible) = *self.sh.view.lock().unwrap();
-        if view != View::Dashboard || !visible {
-            return;
-        }
-        let Some(r) = win::window_rect(self.sh.hwnd) else { return };
-        let (mon, _) = win::monitor_at(r.x + r.w / 2, r.y + r.h / 2);
-        let k = new.clamp(0.6, 2.0) / old.clamp(0.6, 2.0);
-        let w = ((r.w as f32 * k) as i32).clamp(400, mon.w);
-        let h = ((r.h as f32 * k) as i32).clamp(300, mon.h);
-        let x = r.x.clamp(mon.x, mon.x + mon.w - w);
-        let y = r.y.clamp(mon.y, mon.y + mon.h - h);
-        let r = crate::win::Rect { x, y, w, h };
-        win::move_resize(self.sh.hwnd, r);
-        self.sh.remember_rect(View::Dashboard, r);
     }
 
     // ------------------------------------------------------------------ chrome
@@ -1172,7 +1153,7 @@ impl App {
                 ui.label("Liga");
                 self.league_combo(ui, "league_settings");
                 ui.end_row();
-                ui.label("Schrift- und Fenstergröße").on_hover_text("Gilt für dieses Fenster und alle Overlays. Wird beim Loslassen übernommen.");
+                ui.label("Schriftgröße").on_hover_text("Gilt für dieses Fenster und alle Overlays. Wird beim Loslassen übernommen; das Fenster bleibt gleich groß.");
                 ui.horizontal(|ui| {
                     let mut v = self.scale_drag.unwrap_or(self.draft.overlay_scale);
                     let r = theme::slider(
