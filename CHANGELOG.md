@@ -3,6 +3,46 @@
 Neueste Version oben. Der Abschnitt einer Version wird beim Release automatisch zur
 Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was ist neu“.
 
+## 0.1.8 – 2026-12-21
+
+Das bisher größte Update: Die App zeigt dir jetzt, was in deiner Truhe steckt, ob sich ein Logbook lohnt, wie lange deine Maps dauern und was starke Spieler an deinem Build anders machen.
+
+### Neu: Stash-Ninja (F10)
+- Truhen-Tab öffnen, F10 drücken: Auf jedem erkannten handelbaren Item steht sein Marktwert pro Stück (Currency, Essences, Fragmente, Runen, Omens, Uncut Gems …)
+- Unter dem Tab steht sein Gesamtwert, die Stapelzahlen werden mitgelesen
+- Im Essence-Tab steht der Wert nur auf der größten Stufe, die du von jeder Essence hast
+- „Deine Truhe“ in der App merkt sich den letzten Wert jedes Tabs und wann du ihn zuletzt bewertet hast
+- Wechselst du den Tab, verschwinden die Preisschilder von selbst
+
+### Neu: Inseln & Sagas (F11)
+- Auf der Weltkarte die Maus auf „Uncharted Waters“ halten und F11 drücken: Du siehst, was hinter den Island Rumours steckt und ob sich das Logbook lohnt
+- Dazu ein Tipp, welche Saga du benutzen und welche du besser verkaufen solltest
+
+### Neu: Map-Tracker
+- Spielzeit, Maps pro Tag und Zeit pro Map mit Graphen und Durchschnitt
+- Liest nur die Logdatei des Spiels, es wird nichts hochgeladen. AFK-Zeiten und lange Pausen zählen nicht
+
+### Neu: Build-Vergleich
+- Deinen Charakter mit dem eines anderen Spielers vergleichen: einfach die beiden Path-of-Building-Codes von poe.ninja einfügen
+- Auf Wunsch kopierst du eine fertige Anfrage für Claude, der dir dann sagt, was du ändern solltest
+
+### Runen-Belohnungen (F6)
+- Auch Skill- und Support-Gems, Uniques und Uncut Gems bekommen einen Wert. „~“ heißt geschätzt
+- Alle 324 möglichen Runestone-Belohnungen als Liste mit Suche und Preis
+- Belohnungen werden zuverlässiger gelesen, auch kurze Listen
+- Die Preisschilder verschwinden, sobald du das Fenster im Spiel schließt
+
+### Aussehen und Bedienung
+- Acht Farbsets zur Auswahl, dazu kannst du neun Farben selbst einstellen und unter „Persönlich“ speichern
+- Startanimation mit Sound: eigener Sound möglich, beides abschaltbar
+- Menü nach Spielmechaniken sortiert, mit Bildern aus dem Spiel und verständlicheren Namen. Die Breite änderst du durch Ziehen am Rand
+- Die Schriftgröße ändert nur noch die Schrift, das Fenster bleibt gleich groß
+
+### Korrigiert
+- Preis-Check: Der Tooltip im Spiel bleibt nach Ctrl+E nicht mehr angepinnt
+- Der Regler für die Schriftgröße springt beim Ziehen nicht mehr hin und her
+- Besserer Schutz vor Sperren der Trade-Seite: Die App stellt weniger Anfragen und hält einen Teil für deine Price Checks frei
+
 ## 0.1.7 – 2026-12-14
 
 ### Ritual Loot
