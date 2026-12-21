@@ -18,6 +18,7 @@ use std::cell::RefCell;
 mod build_page;
 mod expedition_page;
 mod maps_page;
+mod runes_page;
 mod splash;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -212,7 +213,7 @@ pub struct App {
     draft: Settings,
     hotkey_errors: Vec<String>,
     search_ritual: String,
-    search_runes: String,
+    offers: runes_page::Offers,
     essences: Option<(Result<crate::essences::EssenceScan, String>, win::Rect)>,
     search_essences: String,
     expedition: Option<Result<crate::expedition::Scan, String>>,
@@ -324,7 +325,7 @@ impl App {
             draft: settings,
             hotkey_errors,
             search_ritual: String::new(),
-            search_runes: String::new(),
+            offers: Default::default(),
             essences: None,
             search_essences: String::new(),
             expedition: None,
@@ -407,7 +408,13 @@ impl App {
                 }
                 Msg::Reveal(r) => self.reveal = Some(r),
                 Msg::Runes(r, rect) => self.runes = Some((r, rect)),
+                Msg::GemLookedUp(res) => {
+                    self.offers.looking_up = None;
+                    self.offers.error = res.err();
+                    self.offers.outdated();
+                }
                 Msg::RuneGemPrice { scan, gem, price } => {
+                    self.offers.outdated();
                     if let Some((Ok(s), _)) = self.runes.as_mut().filter(|(r, _)| r.as_ref().is_ok_and(|s| s.id == scan)) {
                         for row in s.rows.iter_mut().filter(|r| r.gem.as_ref() == Some(&gem)) {
                             match &price {
@@ -714,7 +721,7 @@ impl App {
                         self.body_ritual(ui);
                     }
                     Page::Runes => {
-                        page_header(ui, self.page.name(), &self.hk(|h| &h.rune_rewards), "Runeshape-Fenster offen lassen und den Hotkey drücken: neben jeder Belohnung steht ihr Wert, die wertvollste ist golden. Skill- und Support-Gems (z. B. „Skill Level 20: Conductive Runes“) haben keinen Marktpreis: „~“ heißt geschätzt, einige schlägt die App danach auf der Trade-Seite nach. Unten alle Runen-Preise.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.rune_rewards), "Runeshape-Fenster offen lassen und den Hotkey drücken: neben jeder Belohnung steht ihr Wert, die wertvollste ist golden. Skill- und Support-Gems (z. B. „Skill Level 20: Conductive Runes“) haben keinen Marktpreis: „~“ heißt geschätzt, einige schlägt die App danach auf der Trade-Seite nach. Unten steht alles, was Runestones anbieten können.");
                         self.body_runes(ui);
                     }
                     Page::Essences => {
@@ -2072,17 +2079,6 @@ impl App {
             };
             ui.interact(r, ui.id().with(("rune", i)), Sense::hover()).on_hover_text(tip);
         }
-    }
-
-    fn body_runes(&mut self, ui: &mut egui::Ui) {
-        if let Some((Err(e), _)) = &self.runes {
-            ui.label(RichText::new(e).color(BAD));
-            ui.label(theme::dim("Tipp: Runeshape-Fenster offen lassen und F6 drücken. Unten alle Runen-Preise.").small());
-            ui.add_space(6.0);
-        }
-        let mut search = std::mem::take(&mut self.search_runes);
-        self.price_table(ui, &["Runes"], &mut search, None);
-        self.search_runes = search;
     }
 
     /// Transparent window over the essence stash tab: one value badge on the biggest owned tier of each essence.

@@ -71,6 +71,8 @@ pub enum Msg {
     Runes(Result<crate::runes::RuneScan, String>, Rect),
     /// trade-site price of a gem reward of rune scan `scan`
     RuneGemPrice { scan: u64, gem: crate::runes::GemReward, price: Result<Option<f64>, String> },
+    /// the price of a gem was looked up from the list of rewards
+    GemLookedUp(Result<(), String>),
     /// essence tab scan + the screen rectangle of the badge window
     Essences(Result<crate::essences::EssenceScan, String>, Rect),
     Expedition(Result<crate::expedition::Scan, String>),

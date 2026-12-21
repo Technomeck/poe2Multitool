@@ -145,6 +145,24 @@ fn match_item_min<'a>(eco: &'a EconomyData, name: &str, min: f32) -> Option<&'a 
     best.filter(|(_, s)| *s >= min).map(|(e, _)| e)
 }
 
+/// Names of all rewards runestones can offer (without the gems, which are written differently).
+static KNOWN: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+    include_str!("runestone_rewards.txt").lines().filter_map(|l| l.split_once(" | ")?.1.split_once("x ")).filter(|(n, _)| n.parse::<u32>().is_ok()).map(|(_, name)| name).collect()
+});
+
+/// The reward runestones really offer that is written like this, e.g. "Charging Rune". It may not be
+/// traded: then a similar market name ("Perfect Charging Rune") must not be used for it.
+fn known_name(name: &str) -> Option<&'static str> {
+    let target = norm(name);
+    let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
+    let (best, score) = KNOWN
+        .iter()
+        .filter(|k| !k.contains("(Level ") || digits(k) == digits(name))
+        .map(|k| (*k, similarity(&target, &norm(k))))
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    (score >= 0.85).then_some(best)
+}
+
 // ------------------------------------------------------------------ what a reward text means
 
 /// A reward we can put a value on.
@@ -175,6 +193,7 @@ const GEMS: &[(&str, bool, f64)] = &[
     ("Conductive Runes", false, 1.0),
     ("Wardbound Minions", false, 1.0),
     // not looked up yet: like most others
+    ("Refutation", false, 1.2),
     ("Repulsion", false, 1.2),
     ("Frostflame Nova", false, 1.2),
     ("Fragments Of The Past", false, 1.2),
@@ -234,6 +253,29 @@ fn vague_reward(eco: &EconomyData, name: &str) -> Option<(f64, String)> {
             return Some((v, "Ohne lesbare Stufe: mittlerer Preis aller Stufen. Hohe Stufen sind viel mehr wert.".into()));
         }
     }
+    // "Unique Two Hand Mace", "Unique Body Armour", ...: any unique of that kind
+    if let Some(kind) = n.strip_prefix("unique ").filter(|_| !like("unique jewellery")) {
+        let of_kind = |cat: &str, bases: &[&str]| {
+            quantile(prices(&|e| e.category == cat && (bases.is_empty() || bases.iter().any(|b| e.base_type.to_lowercase().contains(b)))), 0.25)
+        };
+        let is = |names: &[&str]| names.iter().any(|k| similarity(kind, k) >= 0.8);
+        let v = if is(&["ring", "belt", "amulet"]) {
+            of_kind("UniqueAccessories", &[kind]).or_else(|| of_kind("UniqueAccessories", &[]))
+        } else if is(&["helmet", "gloves", "boots", "body armour", "shield", "focus", "quiver"]) {
+            of_kind("UniqueArmours", &[])
+        } else if is(&["sword", "wand", "two hand mace", "one hand mace", "talisman", "staff", "spear", "sceptre", "quarterstaff", "crossbow", "bow"]) {
+            of_kind("UniqueWeapons", &[])
+        } else {
+            None
+        };
+        if let Some(v) = v {
+            return Some((v, "Zufälliges Unique dieser Art: die meisten sind wenig wert, einzelne sehr viel.".into()));
+        }
+    }
+    if like("very rare unique item") {
+        let v = quantile(prices(&|e| matches!(e.category.as_str(), "UniqueAccessories" | "UniqueWeapons" | "UniqueArmours")), 0.75)?;
+        return Some((v, "Zufälliges sehr seltenes Unique: oberes Viertel aller Uniques.".into()));
+    }
     if like("unique jewellery") {
         let v = quantile(prices(&|e| e.category == "UniqueAccessories"), 0.25)?;
         return Some((v, "Zufälliges Unique (Ring, Amulett oder Gürtel): die meisten sind wenig wert, einzelne sehr viel.".into()));
@@ -253,6 +295,13 @@ fn vague_reward(eco: &EconomyData, name: &str) -> Option<(f64, String)> {
     None
 }
 
+/// Value of a reward that is certainly this one but has no market price right now.
+fn unsold(eco: &EconomyData, name: &str) -> Option<(f64, String)> {
+    let kind = name.split(" (Level").next().filter(|k| *k != name)?;
+    let same: Vec<f64> = eco.items.iter().filter(|e| e.name.starts_with(kind)).map(|e| e.div).collect();
+    Some((quantile(same, 0.0)?, "Diese Stufe wird gerade nicht gehandelt: Preis der günstigsten Stufe.".into()))
+}
+
 /// Reads one reward text; None if we can't tell what it is. `min` = how exact a market name has to fit.
 fn understand(eco: &EconomyData, text: &str, min: f32) -> Option<Reward> {
     let reward = |qty, name: &str, item: Option<&PriceEntry>, gem, guess| Some(Reward { qty, name: name.into(), item: item.cloned(), gem, guess });
@@ -265,6 +314,11 @@ fn understand(eco: &EconomyData, text: &str, min: f32) -> Option<Reward> {
         }
     }
     let (qty, name) = parse_row(text).unwrap_or_else(|| (1, text.trim().to_string()));
+    let name = known_name(&name).map_or(name, str::to_string);
+    if known_name(&name) == Some(&name) && eco.find(&name).is_none() {
+        // certain what it is, but nobody trades it
+        return reward(qty, &name, None, None, unsold(eco, &name).or_else(|| vague_reward(eco, &name)));
+    }
     if let Some(item) = match_item_min(eco, &name, min) {
         return reward(qty, &name, Some(item), None, None);
     }
@@ -275,6 +329,53 @@ fn understand(eco: &EconomyData, text: &str, min: f32) -> Option<Reward> {
         }
     }
     loose_gem(text).and_then(|gem| reward(1, &gem.name.clone(), None, Some(gem), None))
+}
+
+impl Reward {
+    /// (value in divines, only an estimate, where it comes from)
+    fn value(&self, league: &str, eco: &EconomyData) -> (Option<f64>, bool, String) {
+        match (&self.item, &self.gem, &self.guess) {
+            (Some(i), _, _) => (Some(i.div * self.qty as f64), false, String::new()),
+            (_, Some(g), _) => {
+                let (v, note) = gem_estimate(league, g, eco);
+                (Some(v), true, note)
+            }
+            (_, _, Some((v, note))) => (Some(v * self.qty as f64), true, note.clone()),
+            _ if known_name(&self.name) == Some(&self.name) => (None, true, "Wird auf poe.ninja nicht gehandelt.".to_string()),
+            _ => (None, true, "Nicht erkannt oder kein Marktpreis bekannt.".to_string()),
+        }
+    }
+}
+
+/// One of the rewards runestones can offer, for the list in the app.
+#[derive(Clone, Debug)]
+pub struct Offer {
+    /// "Currency", "Gems", "Alloys", "Runes", "Uniques"
+    pub group: &'static str,
+    /// as written in the game: "3x Exalted Orb", "Skill Level 20: Skyfall"
+    pub text: &'static str,
+    pub item: Option<PriceEntry>,
+    pub gem: Option<GemReward>,
+    pub value_div: Option<f64>,
+    pub rough: bool,
+    pub note: String,
+}
+
+/// All rewards runestones can offer, the most valuable first.
+pub fn offers(league: &str, eco: &EconomyData) -> Vec<Offer> {
+    let lines = include_str!("runestone_rewards.txt").lines().filter(|l| !l.starts_with('#'));
+    let mut out: Vec<Offer> = lines
+        .filter_map(|l| l.split_once(" | "))
+        .map(|(group, text)| {
+            // the names are exact here: a similar one is a different item
+            let reward = understand(eco, text, 0.97);
+            let (value_div, rough, note) = reward.as_ref().map_or((None, true, "Wird auf poe.ninja nicht gehandelt.".into()), |r| r.value(league, eco));
+            let (item, gem) = reward.map_or((None, None), |r| (r.item, r.gem));
+            Offer { group, text, item, gem, value_div, rough, note }
+        })
+        .collect();
+    out.sort_by(|a, b| b.value_div.unwrap_or(-1.0).total_cmp(&a.value_div.unwrap_or(-1.0)));
+    out
 }
 
 // ------------------------------------------------------------------ finding the rewards
@@ -379,15 +480,7 @@ pub fn scan(img: &Image, origin: (i32, i32), league: &str, eco: &EconomyData) ->
         }
         understood += reward.is_some() as u32;
         let reward = reward.unwrap_or(Reward { qty: 1, name, item: None, gem: None, guess: None });
-        let (value_div, rough, note) = match (&reward.item, &reward.gem, &reward.guess) {
-            (Some(i), _, _) => (Some(i.div * reward.qty as f64), false, String::new()),
-            (_, Some(g), _) => {
-                let (v, note) = gem_estimate(league, g, eco);
-                (Some(v), true, note)
-            }
-            (_, _, Some((v, note))) => (Some(v * reward.qty as f64), true, note.clone()),
-            _ => (None, true, "Nicht erkannt oder kein Marktpreis bekannt.".to_string()),
-        };
+        let (value_div, rough, note) = reward.value(league, eco);
         rows.push(RuneRow {
             qty: reward.qty,
             ocr_name: reward.name,
@@ -497,9 +590,10 @@ mod tests {
         d.ex_per_div = 100.0;
         d.items = vec![
                 e("Uncut Spirit Gem (Level 4)", "UncutGems", 0.01), e("Uncut Spirit Gem (Level 18)", "UncutGems", 0.07), e("Uncut Spirit Gem (Level 19)", "UncutGems", 0.3),
-                e("Exalted Orb", "Currency", 0.01), e("Chaos Orb", "Currency", 0.1), e("Verisium", "Verisium", 0.0001),
+                e("Perfect Charging Rune", "Runes", 1.5), e("Exalted Orb", "Currency", 0.01), e("Chaos Orb", "Currency", 0.1), e("Verisium", "Verisium", 0.0001),
                 e("Cheap Ring", "UniqueAccessories", 0.01), e("Rich Ring", "UniqueAccessories", 5.0),
         ];
+        d.build_index();
         d
     }
 
@@ -519,6 +613,43 @@ mod tests {
         assert_eq!(read("Conductive Runes").unwrap().gem, Some(GemReward { name: "Conductive Runes".into(), level: 1, support: false }));
         assert_eq!(read("Skill Level Fragments 0fThe Past").unwrap().gem, Some(GemReward { name: "Fragments Of The Past".into(), level: 20, support: false }));
         assert!(read("WTS 4th sekhemas Trial").is_none());
+        // a real reward without a market price is not taken for the similar "Perfect Charging Rune"
+        let charging = read("1x Charging Rune").unwrap();
+        assert!(charging.name == "Charging Rune" && charging.item.is_none() && charging.guess.is_none());
+    }
+
+    /// Every gem a runestone can offer is recognised, in every way it is written.
+    #[test]
+    fn knows_all_gem_offers() {
+        let offers = offers("test", &eco());
+        let gems: Vec<&Offer> = offers.iter().filter(|o| o.group == "Gems" && (o.text.starts_with("Skill") || o.text.starts_with("Support"))).collect();
+        assert_eq!((offers.len(), gems.len()), (324, 51));
+        for o in gems {
+            let gem = o.gem.as_ref().unwrap_or_else(|| panic!("{}", o.text));
+            assert!(o.text.ends_with(&gem.name) && o.value_div.is_some_and(|v| v > 0.0), "{} {gem:?}", o.text);
+            assert_eq!((gem.level == 20, gem.support), (o.text.contains("Level 20"), o.text.starts_with("Support")), "{}", o.text);
+        }
+    }
+
+    /// ECONOMY=<economy3-....json> cargo test offers_with_prices -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn offers_with_prices() {
+        let text = std::fs::read_to_string(std::env::var("ECONOMY").unwrap()).unwrap();
+        let mut eco: EconomyData = serde_json::from_str(&text).unwrap();
+        eco.build_index();
+        for o in offers("test", &eco) {
+            let name = o.item.as_ref().map(|i| i.name.as_str()).unwrap_or("-");
+            let odd = if name != "-" && !o.text.ends_with(name) { " <<<" } else { "" };
+            println!("{:8} {:45} {:>10} {}{odd}", o.group, o.text, o.value_div.map_or("?".into(), |v| format!("{}{}", if o.rough { "~" } else { "" }, eco.format(v))), name);
+            // what the scanner makes of it (less strict because of OCR errors)
+            let read = understand(&eco, o.text, 0.85).or_else(|| understand(&eco, o.text, 0.72));
+            let same = read.as_ref().map(|r| (r.item.as_ref().map(|i| i.name.clone()), r.gem.clone(), r.guess.is_some()));
+            let want = Some((o.item.as_ref().map(|i| i.name.clone()), o.gem.clone(), o.item.is_none() && o.gem.is_none() && o.value_div.is_some()));
+            if same != want && !(o.value_div.is_none() && read.is_none()) {
+                println!("     SCANNER READS {:?}", same);
+            }
+        }
     }
 
     #[test]
