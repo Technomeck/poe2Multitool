@@ -117,12 +117,27 @@ fn bar_chart(ui: &mut egui::Ui, bars: &[Bar], height: f32, unit: &dyn Fn(f32) ->
     }
     if let Some(avg) = average {
         let y = plot.bottom() - plot.height() * avg / max;
-        p.hline(plot.x_range(), y, Stroke::new(1.5_f32, pal().gold_bright));
-        p.text(egui::pos2(plot.right() - 2.0, y - 2.0), Align2::RIGHT_BOTTOM, format!("Ø {}", unit(avg)), small, pal().gold_bright);
+        let line = [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)];
+        p.extend(egui::Shape::dashed_line(&line, Stroke::new(1.5_f32, pal().text), 6.0, 4.0));
     }
     if let Some(b) = hover.and_then(|i| bars.get(i)) {
         resp.on_hover_text_at_pointer(&b.tip);
     }
+}
+
+/// Heading of a chart; the average stands on the right, with the dashed line it has in the chart.
+fn chart_title(ui: &mut egui::Ui, title: &str, average: Option<String>) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(title).color(pal().gold));
+        if let Some(avg) = average {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(format!("Ø {avg}")).color(pal().text).strong());
+                let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 10.0), Sense::hover());
+                let line = [r.left_center(), r.right_center()];
+                ui.painter().extend(egui::Shape::dashed_line(&line, Stroke::new(1.5_f32, pal().text), 6.0, 4.0));
+            });
+        }
+    });
 }
 
 fn legend(ui: &mut egui::Ui, items: &[(&str, Color32)]) {
@@ -254,10 +269,10 @@ impl App {
             .collect();
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Spielzeit pro Tag").color(pal().gold));
-            legend(ui, &[("in Maps", c_maps), ("Bosse, Logbooks, Breach …", c_other), ("Hideout, Stadt, Kampagne", c_rest)]);
             let played: Vec<i64> = day_list.iter().filter_map(|d| st.days.get(d)).map(|d| d.play).filter(|p| *p > 0).collect();
             let avg = (!played.is_empty()).then(|| played.iter().sum::<i64>() as f32 / played.len() as f32);
+            chart_title(ui, "Spielzeit pro Tag", avg.map(|a| hours(a as i64)));
+            legend(ui, &[("in Maps", c_maps), ("Bosse, Logbooks, Breach …", c_other), ("Hideout, Stadt, Kampagne", c_rest)]);
             bar_chart(ui, &bars, 150.0, &|v| hours(v as i64), avg);
         });
         ui.add_space(6.0);
@@ -289,8 +304,8 @@ impl App {
             .collect();
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(format!("Zeit pro Map (letzte {})", last.len())).color(pal().gold));
             let avg = (!last.is_empty()).then(|| last.iter().map(|r| r.inside as f32).sum::<f32>() / last.len() as f32);
+            chart_title(ui, &format!("Zeit pro Map (letzte {})", last.len()), avg.map(|a| clock(a as i64)));
             bar_chart(ui, &bars, 120.0, &|v| clock(v as i64), avg);
         });
         ui.add_space(6.0);
