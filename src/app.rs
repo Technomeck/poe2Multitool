@@ -1237,7 +1237,8 @@ impl App {
                 });
                 ui.end_row();
             });
-            ui.checkbox(&mut self.draft.advanced_copy, "Erweiterte Item-Beschreibung kopieren (Ctrl+Alt+C, zeigt Mod-Tiers)");
+            ui.checkbox(&mut self.draft.advanced_copy, "Erweiterte Item-Beschreibung kopieren (Ctrl+Alt+C, zeigt Mod-Tiers)")
+                .on_hover_text("Alt pinnt im Spiel auch den Tooltip an, die App löst ihn danach wieder. Aus: Alt wird gar nicht gedrückt, dafür fehlen beim Preis-Check die Mod-Tiers.");
             ui.checkbox(&mut self.draft.hotkeys_only_in_game, "Hotkeys nur aktiv, wenn Path of Exile 2 im Vordergrund ist");
             ui.checkbox(&mut self.draft.start_minimized, "Im Tray starten (ohne Dashboard)");
             ui.horizontal(|ui| {

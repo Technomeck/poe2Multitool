@@ -298,12 +298,20 @@ pub fn key_down(vk: u16) -> bool {
     unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
 }
 
-/// Sends Ctrl+C (or Ctrl+Alt+C for the advanced item description) to the foreground window.
+fn send_keys(seq: &[INPUT]) {
+    unsafe {
+        SendInput(seq, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+/// Presses the keys for Ctrl+C (or Ctrl+Alt+C for the advanced item description) in the foreground window.
 /// Respects modifiers the user is still physically holding from the hotkey.
-pub fn send_copy(advanced: bool) {
+/// Returns true if Alt was pressed by us: it is still down and has to be released.
+fn send_copy(advanced: bool) -> bool {
     const VK_C: u16 = 0x43;
     let ctrl_held = key_down(VK_CONTROL.0);
     let shift_held = key_down(VK_SHIFT.0);
+    let press_alt = advanced && !key_down(VK_MENU.0);
     let mut seq = Vec::with_capacity(8);
     if shift_held {
         // Shift+Ctrl+C would not copy in game
@@ -312,36 +320,60 @@ pub fn send_copy(advanced: bool) {
     if !ctrl_held {
         seq.push(key_input(VK_CONTROL.0, false));
     }
-    if advanced {
+    if press_alt {
         seq.push(key_input(VK_MENU.0, false));
     }
     seq.push(key_input(VK_C, false));
     seq.push(key_input(VK_C, true));
-    if advanced {
-        seq.push(key_input(VK_MENU.0, true));
-    }
     if !ctrl_held {
         seq.push(key_input(VK_CONTROL.0, true));
     }
-    unsafe {
-        SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
+    send_keys(&seq);
+    press_alt
+}
+
+/// In the game Alt does two things: it shows the advanced description, which we copy, and it pins the
+/// item's popup ("pin_popups" in its settings), which nobody asked for. A second tap takes the pin away;
+/// if the player had pinned the popup before, it is pinned again afterwards.
+/// The game looks at the keys once per frame, so the presses must not be too short.
+fn undo_pin() {
+    const FRAMES: std::time::Duration = std::time::Duration::from_millis(45);
+    std::thread::sleep(FRAMES);
+    // not while the player is using Alt, and never into another program (Alt opens menus there)
+    if key_down(VK_MENU.0) || !is_game(unsafe { GetForegroundWindow() }) {
+        return;
     }
+    send_keys(&[key_input(VK_MENU.0, false)]);
+    std::thread::sleep(FRAMES);
+    send_keys(&[key_input(VK_MENU.0, true)]);
 }
 
 /// Copies the item under the cursor and returns the clipboard text, or None if nothing was copied.
 pub fn copy_item_text(advanced: bool) -> Option<String> {
     let before = clipboard_seq();
-    send_copy(advanced);
+    let alt = send_copy(advanced);
     let start = std::time::Instant::now();
-    while start.elapsed() < std::time::Duration::from_millis(500) {
+    let mut copied = false;
+    while !copied && start.elapsed() < std::time::Duration::from_millis(500) {
         std::thread::sleep(std::time::Duration::from_millis(15));
-        if clipboard_seq() != before {
-            // give the game a moment to finish writing
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            return read_clipboard_text();
+        copied = clipboard_seq() != before;
+    }
+    if copied {
+        // give the game a moment to finish writing
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let text = if copied { read_clipboard_text() } else { None };
+    if alt {
+        // at least one frame of the game has seen the key by now
+        send_keys(&[key_input(VK_MENU.0, true)]);
+        if text.is_some() {
+            // the price does not have to wait for this
+            std::thread::spawn(undo_pin);
+        } else {
+            undo_pin();
         }
     }
-    None
+    text
 }
 
 pub fn open_url(url: &str) {
