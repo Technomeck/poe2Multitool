@@ -733,7 +733,7 @@ impl App {
                         self.body_runes(ui);
                     }
                     Page::Essences => {
-                        page_header(ui, self.page.name(), &self.hk(|h| &h.essences), "Öffne in deiner Truhe einen Tab und drücke den Hotkey: Auf jedem handelbaren Item (Currency, Fragmente, Runen, Omens, Catalysts, Delirium, Uncut Gems …) steht sein Marktwert pro Stück, unter dem Tab sein Gesamtwert. Im Essence-Tab nur auf der größten Stufe jeder Essence. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
+                        page_header(ui, self.page.name(), &self.hk(|h| &h.essences), "Öffne einen Truhen-Tab oder dein Inventar und drücke den Hotkey: Auf jedem Item, das man an der Currency Exchange handelt, steht sein Marktwert pro Stück, darunter der Gesamtwert. So siehst du nach einer Map sofort, was die Currency im Inventar wert ist. Die Spezial-Tabs für Currency, Fragmente, Runen, Gems, Breach, Ritual, Expedition, Delirium und Abyss werden erkannt. Im Essence-Tab nur auf der größten Stufe jeder Essence. Gold = ab deiner Schwelle, grau = unter 1 ex, „~“ = wird kaum gehandelt, Preis nur grob.");
                         self.body_essences(ui);
                     }
                     Page::Expedition => {
@@ -2090,14 +2090,15 @@ impl App {
         }
     }
 
-    /// Transparent window over the stash tab: a value badge on every item, and the value of the whole tab below.
+    /// Transparent window over the stash tab and the inventory: a value badge on every item, and the value of
+    /// all of them below.
     fn ui_essence_badges(&self, ui: &mut egui::Ui, scan: &crate::stash::StashScan, rect: win::Rect) {
         let ppp = ui.ctx().pixels_per_point();
         let ex_per_div = self.eco().map_or(100.0, |e| e.ex_per_div.max(1.0));
         let threshold = self.sh.settings.read().unwrap().ritual_threshold_ex as f64;
         let origin = ui.max_rect().min;
         let size = egui::vec2(scan.slot, scan.slot * 0.34) / ppp;
-        for c in &scan.cells {
+        for c in scan.badges() {
             // at the bottom of the slot, so the stack size stays readable
             let bottom = origin + egui::vec2((c.x - rect.x) as f32, (c.y - rect.y) as f32 + scan.slot * 0.5) / ppp;
             let r = egui::Rect::from_min_size(bottom - egui::vec2(size.x / 2.0, size.y), size);
@@ -2125,18 +2126,24 @@ impl App {
             painter.rect_stroke(r, 3.0, Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
             painter.text(r.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(size.y * 0.72), color);
         }
-        // value of the whole tab, bottom left
-        let name = scan.tab.as_deref().unwrap_or(&scan.page);
-        let sum = self.eco().map_or(String::new(), |e| e.format(scan.total()));
-        let painter = ui.painter();
-        let galley = painter.layout_no_wrap(format!("{name}: {sum}"), egui::FontId::proportional(size.y * 0.95), pal().gold_bright);
-        let r = egui::Rect::from_min_size(
-            egui::pos2(origin.x + 4.0, ui.max_rect().bottom() - galley.size().y - 10.0),
-            galley.size() + egui::vec2(16.0, 8.0),
-        );
-        painter.rect_filled(r, 4.0, theme::badge_fill());
-        painter.rect_stroke(r, 4.0, Stroke::new(1.0_f32, pal().gold), egui::StrokeKind::Inside);
-        painter.galley(r.min + egui::vec2(8.0, 4.0), galley, pal().gold_bright);
+        // value of the whole tab and of the inventory; (x, y) = left end and middle on the screen
+        let sum = |name: &str, value: f64, (x, y): (i32, i32)| {
+            let painter = ui.painter();
+            let value = self.eco().map_or(String::new(), |e| e.format(value));
+            let galley = painter.layout_no_wrap(format!("{name}: {value}"), egui::FontId::proportional(size.y * 0.95), pal().gold_bright);
+            let left = origin + egui::vec2((x - rect.x) as f32, (y - rect.y) as f32) / ppp;
+            let box_size = galley.size() + egui::vec2(16.0, 8.0);
+            let r = egui::Rect::from_min_size(left - egui::vec2(0.0, box_size.y / 2.0), box_size);
+            painter.rect_filled(r, 4.0, theme::badge_fill());
+            painter.rect_stroke(r, 4.0, Stroke::new(1.0_f32, pal().gold), egui::StrokeKind::Inside);
+            painter.galley(r.min + egui::vec2(8.0, 4.0), galley, pal().gold_bright);
+        };
+        if !scan.cells.is_empty() {
+            sum(scan.title(), scan.total(), scan.label);
+        }
+        if !scan.inventory.is_empty() {
+            sum("Inventar", crate::stash::sum(&scan.inventory), scan.inventory_label);
+        }
     }
 
     fn body_essences(&mut self, ui: &mut egui::Ui) {
@@ -2210,15 +2217,18 @@ impl App {
         }
 
         // what is worth the most in the tab looked at last
-        if let Some((Ok(scan), _)) = &self.essences {
-            let mut found: Vec<&crate::stash::StashCell> = scan.owned.iter().filter(|c| c.item.is_some()).collect();
+        let last = self.essences.as_ref().and_then(|(r, _)| r.as_ref().ok());
+        for (name, cells) in last.iter().flat_map(|scan| [("Inventar", &scan.inventory), (scan.title(), &scan.owned)]) {
+            let mut found: Vec<&crate::stash::StashCell> = cells.iter().filter(|c| c.item.is_some()).collect();
+            if found.is_empty() {
+                continue;
+            }
             found.sort_by(|a, b| b.value().total_cmp(&a.value()));
             ui.add_space(6.0);
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let name = scan.tab.as_deref().unwrap_or(&scan.page);
-                ui.label(RichText::new(format!("Zuletzt bewertet: {name} ({})", eco.format(scan.total()))).color(pal().gold));
-                egui::Grid::new("stash_found").num_columns(4).spacing([16.0, 2.0]).show(ui, |ui| {
+                ui.label(RichText::new(format!("Zuletzt bewertet: {name} ({})", eco.format(crate::stash::sum(cells)))).color(pal().gold));
+                egui::Grid::new(("stash_found", name)).num_columns(4).spacing([16.0, 2.0]).show(ui, |ui| {
                     for c in found.iter().take(12) {
                         ui.label(theme::dim(c.count.map_or("?".to_string(), |n| format!("{n}×"))));
                         ui.label(&c.name);

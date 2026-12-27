@@ -6,7 +6,7 @@
 //! Exalted Orb" have the same icon. The icons, which empty slots show dimmed, only tell which tab is open
 //! and what is owned. In normal tabs every cell is looked at on its own: only tradable stackable items show
 //! a stack size in the top left corner, so rings, flasks or belts are never taken for currency.
-//! The essence tab has its own scan (`essences.rs`).
+//! The essence tab has its own scan (`essences.rs`). The inventory is read like a normal tab.
 
 use crate::capture::Image;
 use crate::economy::{EconomyData, PriceEntry};
@@ -22,6 +22,9 @@ const ICON: f32 = 52.0;
 pub const SLOT: f32 = 56.0;
 /// Cells of a normal stash tab: centre of the first one, distance, number per row and column.
 const GRID: (f32, f32, f32, usize) = (44.0, 152.7, 52.6, 12);
+/// The same for the inventory, which sticks to the right edge of the screen: distance of the first cell
+/// from that edge, height, distance, columns, rows.
+const INVENTORY: (f32, f32, f32, usize, usize) = (622.0, 616.5, 52.6, 12, 5);
 /// Icons are compared at this resolution.
 const N: u32 = 40;
 /// Correlation of an icon at its exact place: real items 0.78 to 0.98, any other item up to 0.72.
@@ -67,8 +70,13 @@ pub struct StashScan {
     pub cells: Vec<StashCell>,
     /// everything owned, for the value of the tab (the essence tab has more than badges)
     pub owned: Vec<StashCell>,
+    /// tradable items in the inventory, if it is open
+    pub inventory: Vec<StashCell>,
     /// slot size in screen pixels
     pub slot: f32,
+    /// where the values of the tab and the inventory are shown: left end and middle of the line
+    pub label: (i32, i32),
+    pub inventory_label: (i32, i32),
     /// what kind of special tab this is ("Currency"), empty for normal tabs
     pub page: String,
     /// the player's name of the tab
@@ -79,8 +87,23 @@ pub struct StashScan {
 
 impl StashScan {
     pub fn total(&self) -> f64 {
-        self.owned.iter().map(StashCell::value).sum::<f64>().max(0.0)
+        sum(&self.owned)
     }
+
+    /// Everything that gets a badge.
+    pub fn badges(&self) -> impl Iterator<Item = &StashCell> {
+        self.cells.iter().chain(&self.inventory)
+    }
+
+    /// What the value of the tab belongs to.
+    pub fn title(&self) -> &str {
+        self.tab.as_deref().unwrap_or(&self.page)
+    }
+}
+
+/// Value of some stacks in divines.
+pub fn sum(cells: &[StashCell]) -> f64 {
+    cells.iter().map(StashCell::value).sum::<f64>().max(0.0)
 }
 
 // ------------------------------------------------------------------ comparing icons
@@ -512,10 +535,49 @@ fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, a
     Some(cell)
 }
 
-/// Cells of a normal tab that show a stack size.
 fn normal_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s: f32, debug: &mut Vec<String>) -> Vec<StashCell> {
     let (x0, y0, step, n) = GRID;
     let places: Vec<(f32, f32)> = (0..n * n).map(|i| ((x0 + (i % n) as f32 * step) * s, (y0 + (i / n) as f32 * step) * s)).collect();
+    counted_cells(img, origin, eco, icons, &places, s, debug)
+}
+
+/// Tradable items in the inventory; empty if it isn't open.
+pub fn inventory(img: &Image, origin: (i32, i32), eco: &EconomyData, debug: &mut Vec<String>) -> Vec<StashCell> {
+    let s = img.h as f32 / REF_H;
+    let (right, y0, step, cols, rows) = INVENTORY;
+    let x0 = img.w as f32 - right * s;
+    let places: Vec<(f32, f32)> = (0..cols * rows).map(|i| (x0 + (i % cols) as f32 * step * s, (y0 + (i / cols) as f32 * step) * s)).collect();
+    counted_cells(img, origin, eco, &icons(eco), &places, s, debug)
+}
+
+/// Where the value of the inventory stands: left end and middle of the line, right of the gold.
+pub fn inventory_label(game: crate::win::Rect) -> (i32, i32) {
+    let s = game.h as f32 / REF_H;
+    (game.x + game.w - (520.0 * s) as i32, game.y + (880.0 * s) as i32)
+}
+
+/// Uncut gem in the slot around `at`. They don't stack and show their level ("XVIII") instead of a number.
+fn uncut_gem(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, at: (f32, f32), s: f32, debug: &mut Vec<String>) -> Option<StashCell> {
+    let text = Text { count: 0.0, level: true };
+    let size = (ICON * s, ICON * s);
+    let fits = gem_icons(eco, icons).into_iter().filter(|(_, icon)| compare(img, icon, at.0, at.1, size, text, 2).0 > 0.5);
+    let ((fit, contrast), kind) = fits.map(|(k, icon)| (compare_near(img, icon, at.0, at.1, size, text, s), k)).max_by(|a, b| a.0 .0.total_cmp(&b.0 .0))?;
+    let level = (fit >= MIN_FIT && contrast >= MIN_CONTRAST).then(|| roman_level(img, at.0, at.1, s));
+    debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} Uncut {kind} Gem {level:?}", at.0, at.1));
+    let kind = format!("Uncut {kind} Gem (Level ");
+    let level = level?;
+    // level not readable: at least the cheapest one
+    let entry = match level {
+        Some(l) => eco.find(&format!("{kind}{l})"))?,
+        None => eco.in_category("UncutGems").filter(|e| e.name.starts_with(&kind)).min_by(|a, b| a.div.total_cmp(&b.div))?,
+    };
+    let mut cell = StashCell::new(&entry.name, Some(entry.clone()), Some(1), at, origin);
+    cell.rough |= level.is_none();
+    Some(cell)
+}
+
+/// The cells that show a stack size, and uncut gems.
+fn counted_cells(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, places: &[(f32, f32)], s: f32, debug: &mut Vec<String>) -> Vec<StashCell> {
     let next = AtomicUsize::new(0);
     let out = Mutex::new(Vec::new());
     std::thread::scope(|sc| {
@@ -523,11 +585,12 @@ fn normal_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons,
             sc.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&at) = places.get(i) else { break };
-                if let Some(count) = read_count(img, at.0, at.1) {
-                    let mut lines = Vec::new();
-                    let cell = identify(img, origin, eco, icons, at, count, s, &mut lines);
-                    out.lock().unwrap().push((i, cell, lines));
-                }
+                let mut lines = Vec::new();
+                let cell = match read_count(img, at.0, at.1) {
+                    Some(count) => identify(img, origin, eco, icons, at, count, s, &mut lines),
+                    None => uncut_gem(img, origin, eco, icons, at, s, &mut lines),
+                };
+                out.lock().unwrap().push((i, cell, lines));
             });
         }
     });
@@ -543,7 +606,15 @@ fn normal_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons,
 
 // ------------------------------------------------------------------ gem tab
 
-/// Uncut gems of the gem tab: the headings "Level 19" say how high the gems below them are.
+/// Icons of the three kinds of uncut gems.
+fn gem_icons<'a>(eco: &EconomyData, icons: &'a Icons) -> Vec<(&'static str, &'a image::RgbaImage)> {
+    ["Skill", "Support", "Spirit"]
+        .into_iter()
+        .filter_map(|k| Some((k, icons.get(&eco.in_category("UncutGems").find(|e| e.name.starts_with(&format!("Uncut {k} Gem")))?.icon)?)))
+        .collect()
+}
+
+/// Uncut gems of the gem tab, in rows below headings like "Level 19".
 fn gem_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s: f32, debug: &mut Vec<String>) -> Option<Vec<StashCell>> {
     let (x0, y0) = ((28.0 * s) as u32, (185.0 * s) as u32);
     let crop = img.crop(x0, y0, (130.0 * s) as u32, (570.0 * s) as u32);
@@ -560,10 +631,7 @@ fn gem_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s:
         return None;
     }
     heads.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let kinds: Vec<(&str, &image::RgbaImage)> = ["Skill", "Support", "Spirit"]
-        .iter()
-        .filter_map(|k| Some((*k, icons.get(&eco.in_category("UncutGems").find(|e| e.name.starts_with(&format!("Uncut {k} Gem")))?.icon)?)))
-        .collect();
+    let kinds = gem_icons(eco, icons);
     let mut cells = Vec::new();
     for (i, &(y, level)) in heads.iter().enumerate() {
         let end = heads.get(i + 1).map_or(745.0 * s, |h| h.0 - 14.0 * s);
@@ -631,7 +699,9 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<StashS
         (PAGES[page].0, special_tab(img, origin, eco, &icons, page, s, &mut lines))
     } else {
         let cells = normal_tab(img, origin, eco, &icons, s, &mut lines);
-        match cells.is_empty().then(|| gem_tab(img, origin, eco, &icons, s, &mut lines)).flatten() {
+        // the gem tab has other slots, but one of its gems can lie in the grid of a normal tab by chance
+        let only_gems = cells.iter().all(|c| c.item.as_ref().is_some_and(|i| i.category == "UncutGems"));
+        match only_gems.then(|| gem_tab(img, origin, eco, &icons, s, &mut lines)).flatten() {
             Some(gems) => ("Gems", gems),
             None => ("", cells),
         }
@@ -639,7 +709,7 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<StashS
     let tab = tab_name(img);
     lines.insert(0, format!("page {title:?} (best {} {fit:.2}), tab {tab:?}, icons {load:?}, all {:?}", PAGES[page].0, t.elapsed()));
     log::info!("stash scan: {}", lines[0]);
-    Ok(StashScan { owned: cells.clone(), cells, slot: SLOT * s, page: title.into(), tab, debug_lines: lines })
+    Ok(StashScan { owned: cells.clone(), cells, slot: SLOT * s, page: title.into(), tab, debug_lines: lines, ..Default::default() })
 }
 
 // ------------------------------------------------------------------ what the tabs were worth
