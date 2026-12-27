@@ -108,8 +108,8 @@ struct Text {
 const COUNT: Text = Text { count: 0.45, level: false };
 
 /// How well the icon is drawn at (cx, cy): (correlation, contrast relative to the icon).
-/// `step` > 1 = only every n-th pixel.
-fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, text: Text, step: usize) -> (f32, f32) {
+/// `size` = drawn width and height, `step` > 1 = only every n-th pixel.
+fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: (f32, f32), text: Text, step: usize) -> (f32, f32) {
     let (mut n, mut sa, mut sb, mut saa, mut sbb, mut sab) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
     for y in (0..N).step_by(step) {
         for x in (0..N).step_by(step) {
@@ -118,7 +118,7 @@ fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, te
             if p[3] <= 140 || (u < text.count && v < 0.32) || (text.level && u > 0.32 && (0.55..0.9).contains(&v)) {
                 continue;
             }
-            let q = sample(img, cx + (u - 0.5) * size, cy + (v - 0.5) * size);
+            let q = sample(img, cx + (u - 0.5) * size.0, cy + (v - 0.5) * size.1);
             for c in 0..3 {
                 let (a, b) = (p[c] as f64, q[c] as f64);
                 n += 1.0;
@@ -141,7 +141,7 @@ fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, te
 }
 
 /// Best of the places up to 2 px around (cx, cy).
-fn compare_near(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, text: Text, s: f32) -> (f32, f32) {
+fn compare_near(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: (f32, f32), text: Text, s: f32) -> (f32, f32) {
     let mut best = (0.0, 0.0);
     for dy in -2..=2 {
         for dx in -2..=2 {
@@ -287,9 +287,20 @@ fn covered(end: f32) -> Text {
 struct Slot {
     x: f32,
     y: f32,
-    big: bool,
+    /// width and height of the icon
+    size: (f32, f32),
     /// None = any item; two names = same icon
     names: Vec<&'static str>,
+}
+
+impl Slot {
+    /// The stack size, which stands in the top left corner whatever the size of the slot.
+    fn count(&self, img: &Image, s: f32) -> Option<(u32, f32)> {
+        let shift = |icon: f32| if icon > 1.8 * ICON { ICON / 2.0 } else { 0.0 };
+        // the only wide slot is two slots wide, its icon isn't
+        let dx = if self.size.0 > self.size.1 { ICON / 2.0 } else { shift(self.size.0) };
+        read_count(img, (self.x - dx) * s, (self.y - shift(self.size.1)) * s)
+    }
 }
 
 static PAGES: LazyLock<Vec<(&'static str, Vec<Slot>)>> = LazyLock::new(|| {
@@ -303,10 +314,14 @@ static PAGES: LazyLock<Vec<(&'static str, Vec<Slot>)>> = LazyLock::new(|| {
         let mut num = || parts.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
         let (x, y) = (num(), num());
         let name = parts.next().unwrap_or("*").trim();
-        let (big, name) = name.strip_prefix("B ").map_or((false, name), |n| (true, n));
+        let (size, name) = match name.split_at(name.len().min(2)) {
+            ("B ", n) => ((2.0 * ICON, 2.0 * ICON), n),
+            ("W ", n) => ((1.5 * ICON, ICON), n),
+            _ => ((ICON, ICON), name),
+        };
         let names = if name == "*" { Vec::new() } else { name.split(" / ").collect() };
         if let Some((_, slots)) = pages.last_mut() {
-            slots.push(Slot { x, y, big, names });
+            slots.push(Slot { x, y, size, names });
         }
     }
     pages
@@ -325,8 +340,7 @@ fn open_page(img: &Image, eco: &EconomyData, icons: &Icons, s: f32) -> (usize, f
             .iter()
             .filter_map(|slot| {
                 let icon = icons.get(&entry_of(eco, slot)?.icon)?;
-                let size = if slot.big { 2.0 * ICON } else { ICON };
-                Some(compare(img, icon, slot.x * s, slot.y * s, size * s, COUNT, 2).0)
+                Some(compare(img, icon, slot.x * s, slot.y * s, (slot.size.0 * s, slot.size.1 * s), COUNT, 2).0)
             })
             .collect();
         let fit = fits.iter().sum::<f32>() / fits.len().max(1) as f32;
@@ -341,17 +355,14 @@ fn special_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons
     let mut cells = Vec::new();
     for slot in &PAGES[page].1 {
         let at = (slot.x * s, slot.y * s);
-        let count = read_count(img, at.0, at.1);
+        let count = slot.count(img, s);
         if slot.names.is_empty() {
             cells.extend(count.and_then(|c| identify(img, origin, eco, icons, at, c, s, debug)));
             continue;
         }
         let Some(entry) = entry_of(eco, slot) else { continue };
         let Some(icon) = icons.get(&entry.icon) else { continue };
-        let size = if slot.big { 2.0 * ICON } else { ICON };
-        // big slots have the number further out
-        let count = if slot.big { read_count(img, at.0 - 26.0 * s, at.1 - 26.0 * s) } else { count };
-        let (fit, contrast) = compare_near(img, icon, at.0, at.1, size * s, count.map_or(COUNT, |c| covered(c.1)), s);
+        let (fit, contrast) = compare_near(img, icon, at.0, at.1, (slot.size.0 * s, slot.size.1 * s), count.map_or(COUNT, |c| covered(c.1)), s);
         if contrast < MIN_CONTRAST || fit < 0.6 {
             continue;
         }
@@ -409,14 +420,15 @@ fn roman(mut n: u32) -> String {
 /// Which item lies in the slot around `at`; None if no stackable market item fits really well.
 #[allow(clippy::too_many_arguments)]
 fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, at: (f32, f32), count: (u32, f32), s: f32, debug: &mut Vec<String>) -> Option<StashCell> {
-    let (mut fit, mut contrast, mut url) = (0.0, 0.0, "");
-    // items with a level: only if nothing fits as it is
-    for level in [false, true] {
+    let (mut fit, mut contrast, mut url, size) = (0.0, 0.0, "", (ICON * s, ICON * s));
+    // items with a level, and thin ones that need the exact place: only if nothing fits as it is
+    for (level, off) in [(false, 0.0), (true, 0.0), (false, -1.5), (false, 1.5)] {
         let text = Text { level, ..covered(count.1) };
-        let mut rough: Vec<(f32, &String)> = icons.iter().map(|(url, icon)| (compare(img, icon, at.0, at.1, ICON * s, text, 2).0, url)).collect();
+        let (x, y) = (at.0 + off * s, at.1 + off * s);
+        let mut rough: Vec<(f32, &String)> = icons.iter().map(|(url, icon)| (compare(img, icon, x, y, size, text, 2).0, url)).collect();
         rough.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, u) in rough.iter().take(8).filter(|(_, u)| !level || u.contains("gemcurrency")) {
-            let (f, c) = compare_near(img, &icons[*u], at.0, at.1, ICON * s, text, s);
+            let (f, c) = compare_near(img, &icons[*u], at.0, at.1, size, text, s);
             if f > fit {
                 (fit, contrast, url) = (f, c, u.as_str());
             }
@@ -514,7 +526,7 @@ fn gem_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s:
             for col in 0..12 {
                 let at = ((54.0 + 48.0 * col as f32) * s, row);
                 let text = Text { count: 0.0, level: true };
-                let best = kinds.iter().map(|(k, icon)| (compare_near(img, icon, at.0, at.1, 47.0 * s, text, s), *k)).max_by(|a, b| a.0 .0.total_cmp(&b.0 .0));
+                let best = kinds.iter().map(|(k, icon)| (compare_near(img, icon, at.0, at.1, (47.0 * s, 47.0 * s), text, s), *k)).max_by(|a, b| a.0 .0.total_cmp(&b.0 .0));
                 let Some(((fit, contrast), kind)) = best else { continue };
                 if contrast < MIN_CONTRAST || fit < MIN_FIT {
                     continue;
@@ -650,7 +662,7 @@ mod tests {
     #[test]
     fn slot_table_is_complete() {
         let count = |t: &str| PAGES.iter().find(|p| p.0 == t).map_or(0, |p| p.1.len());
-        assert_eq!((count("Currency"), count("Catalysts"), PAGES.len()), (51, 29, 8));
+        assert_eq!((count("Currency"), count("Catalysts"), PAGES.len()), (51, 29, 12));
         assert!(PAGES.iter().flat_map(|p| &p.1).all(|s| (30.0..640.0).contains(&s.x) && (140.0..740.0).contains(&s.y)));
         // every special tab can hold an item only once
         for (title, slots) in PAGES.iter() {
@@ -708,5 +720,28 @@ mod tests {
         // unknown normal tab: nothing to remember it by
         remember(&mut v, &scan(None, "", 4), 6);
         assert_eq!(v.len(), 3);
+    }
+
+    /// Which items a slot shows, to add the slots of another special tab:
+    /// SHOT=<screenshot> ECONOMY=<economy3-....json> SLOTS="x,y x,y,B ..." cargo test fitting_items -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn fitting_items() {
+        let env = |k: &str| std::env::var(k).unwrap();
+        let mut eco: EconomyData = serde_json::from_str(&std::fs::read_to_string(env("ECONOMY")).unwrap()).unwrap();
+        eco.build_index();
+        let rgba = image::open(env("SHOT")).unwrap().to_rgba8();
+        let bgra = rgba.pixels().flat_map(|p| [p.0[2], p.0[1], p.0[0], 255]).collect();
+        let img = Image { w: rgba.width(), h: rgba.height(), bgra };
+        let icons = icons(&eco);
+        for slot in env("SLOTS").split_whitespace() {
+            let v: Vec<&str> = slot.split(',').collect();
+            let (x, y): (f32, f32) = (v[0].parse().unwrap(), v[1].parse().unwrap());
+            let size = if v.len() > 2 { (2.0 * ICON, 2.0 * ICON) } else { (ICON, ICON) };
+            let mut fits: Vec<_> = icons.iter().map(|(url, icon)| (compare_near(&img, icon, x, y, size, COUNT, 1.0), url)).collect();
+            fits.sort_by(|a, b| b.0 .0.total_cmp(&a.0 .0));
+            let text: Vec<String> = fits.iter().take(4).map(|((f, c), u)| format!("{f:.2} c{c:.2} {}", eco.items.iter().filter(|e| e.icon == **u).map(|e| e.name.as_str()).collect::<Vec<_>>().join(" / "))).collect();
+            println!("{slot} {:?} | {}", read_count(&img, x, y).map(|c| c.0), text.join(" | "));
+        }
     }
 }
