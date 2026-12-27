@@ -220,43 +220,57 @@ static DIGITS: LazyLock<Vec<Digit>> = LazyLock::new(|| {
 /// Similarity a digit needs, and how bright its strokes have to be (dimmed icons have no numbers).
 const MIN_DIGIT: f32 = 0.8;
 
-/// The white stack size in the top left corner of the slot around (cx, cy): (number, its right end in
-/// 1080p pixels from the centre).
-pub fn read_count(img: &Image, cx: f32, cy: f32) -> Option<(u32, f32)> {
-    const W: usize = 48;
-    const H: usize = 24;
-    let s = img.h as f32 / REF_H;
-    // the darkest channel: white text stays bright, coloured icons do not
-    let mut light = [0f32; W * H];
-    // text is drawn on whole pixels: reading between them would blur it
-    let (left, top) = ((cx - 27.0 * s).round() + 0.5, (cy - 26.0 * s).round() + 0.5);
-    for y in 0..H {
-        for x in 0..W {
-            let p = sample(img, left + x as f32 * s, top + y as f32 * s);
-            light[y * W + x] = p[0].min(p[1]).min(p[2]);
-        }
+/// Small part of the screen in 1080p pixels, reduced to the darkest channel: white text stays bright,
+/// coloured icons do not.
+struct Light {
+    px: Vec<f32>,
+    w: usize,
+    h: usize,
+}
+
+impl Light {
+    /// `left`, `top`: screen pixels.
+    fn new(img: &Image, left: f32, top: f32, w: usize, h: usize) -> Self {
+        let s = img.h as f32 / REF_H;
+        // text is drawn on whole pixels: reading between them would blur it
+        let (left, top) = (left.round() + 0.5, top.round() + 0.5);
+        let at = |i: usize| {
+            let p = sample(img, left + (i % w) as f32 * s, top + (i / w) as f32 * s);
+            p[0].min(p[1]).min(p[2])
+        };
+        Self { px: (0..w * h).map(at).collect(), w, h }
     }
-    let score = |d: &Digit, x0: usize, y0: usize| -> f32 {
-        if x0 + d.w > W || y0 + d.h > H {
+
+    /// How well the character fits at this place (up to 1).
+    fn score(&self, d: &Digit, x0: usize, y0: usize) -> f32 {
+        if x0 + d.w > self.w || y0 + d.h > self.h {
             return 0.0;
         }
         let mut v = [0f32; 13 * 16];
         let v = &mut v[..d.w * d.h];
         for y in 0..d.h {
-            v[y * d.w..(y + 1) * d.w].copy_from_slice(&light[(y0 + y) * W + x0..(y0 + y) * W + x0 + d.w]);
+            let from = (y0 + y) * self.w + x0;
+            v[y * d.w..(y + 1) * d.w].copy_from_slice(&self.px[from..from + d.w]);
         }
         if v.iter().copied().fold(0.0, f32::max) < 180.0 {
             return 0.0;
         }
         normalise(v);
         v.iter().zip(&d.px).map(|(a, b)| a * b).sum()
-    };
+    }
+}
+
+/// The white stack size in the top left corner of the slot around (cx, cy): (number, its right end in
+/// 1080p pixels from the centre).
+pub fn read_count(img: &Image, cx: f32, cy: f32) -> Option<(u32, f32)> {
+    let s = img.h as f32 / REF_H;
+    let light = Light::new(img, cx - 27.0 * s, cy - 26.0 * s, 48, 24);
     let find = |xs: std::ops::RangeInclusive<usize>, ys: std::ops::RangeInclusive<usize>| {
         let mut best: Option<(f32, u32, usize, usize)> = None;
         for d in DIGITS.iter() {
             for x in xs.clone() {
                 for y in ys.clone() {
-                    let q = score(d, x, y);
+                    let q = light.score(d, x, y);
                     if q >= MIN_DIGIT && best.map_or(true, |b| q > b.0) {
                         best = Some((q, d.value, x + d.w, y));
                     }
@@ -392,18 +406,50 @@ fn tier_strokes(img: &Image, cx: f32, cy: f32, s: f32) -> usize {
     }
 }
 
-/// "XVIII" in the bottom right corner (level of a Thaumaturgic Flux).
+/// Roman letters of the level on uncut gems (# = white, + = half), with the distance to the next letter.
+const ROMAN: [(char, usize, [&str; 10]); 3] = [
+    ('I', 5, [".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+."]),
+    ('V', 9, ["##+....##+", ".##....+#.", ".##....##.", ".+#+...#..", "..##..+#..", "..##..+#..", "..+#+.#...", "...###+...", "...###....", "....##...."]),
+    ('X', 9, ["+##...##.", ".##...#..", "..##.##..", "..####...", "...##....", "...##+...", "..####...", "..#.+#+..", ".#+..##..", "##...+##."]),
+];
+
+static ROMAN_DIGITS: LazyLock<Vec<Digit>> = LazyLock::new(|| {
+    let digit = |(c, _, rows): &(char, usize, [&str; 10])| {
+        let mut px: Vec<f32> = rows.iter().flat_map(|r| r.bytes().map(|b| match b { b'#' => 1.0, b'+' => 0.5, _ => 0.0 })).collect();
+        normalise(&mut px);
+        Digit { value: *c as u32, w: rows[0].len(), h: rows.len(), px }
+    };
+    ROMAN.iter().map(digit).collect()
+});
+
+/// Level of an uncut gem: the Roman number in the bottom right corner of its slot.
 fn roman_level(img: &Image, cx: f32, cy: f32, s: f32) -> Option<u32> {
-    let (x, y) = ((cx - 14.0 * s).max(0.0) as u32, (cy + 4.0 * s).max(0.0) as u32);
-    let mut crop = img.crop(x, y, (42.0 * s) as u32, (22.0 * s) as u32);
-    // dark text on white is read best
-    for p in crop.bgra.chunks_exact_mut(4) {
-        let v = 255 - p[0].min(p[1]).min(p[2]).saturating_sub(110).saturating_mul(2);
-        p[..3].fill(v);
+    let light = Light::new(img, cx - 28.0 * s, cy, 60, 28);
+    let letter = |c: char| ROMAN.iter().position(|r| r.0 == c).unwrap_or(0);
+    let mut best: Option<(f32, u32)> = None;
+    for level in 1..=20 {
+        let letters: Vec<usize> = roman(level).chars().map(letter).collect();
+        for y in 0..=light.h - 10 {
+            for x in 0..light.w {
+                let (mut x, mut fit) = (x, 1f32);
+                for (n, &l) in letters.iter().enumerate() {
+                    // the distances vary by a pixel
+                    let from = if n == 0 { x..=x } else { x.saturating_sub(1)..=x + 1 };
+                    let Some((q, at)) = from.map(|x| (light.score(&ROMAN_DIGITS[l], x, y), x)).max_by(|a, b| a.0.total_cmp(&b.0)) else { break };
+                    fit = fit.min(q);
+                    if fit < MIN_DIGIT {
+                        break;
+                    }
+                    x = at + ROMAN[l].1;
+                }
+                // the longest number that fits: "XV" also contains a "V"
+                if fit >= MIN_DIGIT && best.map_or(true, |(q, l)| (roman(level).len(), fit) > (roman(l).len(), q)) {
+                    best = Some((fit, level));
+                }
+            }
+        }
     }
-    let text: String = crate::ocr::recognize(&crop, 4.0 / s).ok()?.into_iter().map(|l| l.text).collect::<String>().to_uppercase();
-    let text: String = text.chars().map(|c| if matches!(c, 'L' | '1' | '|' | '!') { 'I' } else { c }).filter(|c| matches!(c, 'I' | 'V' | 'X')).collect();
-    (1..=20).find(|&n| roman(n) == text)
+    best.map(|b| b.1)
 }
 
 fn roman(mut n: u32) -> String {
@@ -531,6 +577,8 @@ fn gem_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s:
                 if contrast < MIN_CONTRAST || fit < MIN_FIT {
                     continue;
                 }
+                // support gems all lie below "Level 1", whatever their own level is
+                let level = roman_level(img, at.0, at.1, s).unwrap_or(level);
                 let name = format!("Uncut {kind} Gem (Level {level})");
                 debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} {name}", at.0, at.1));
                 if let Some(e) = eco.find(&name) {
@@ -684,6 +732,26 @@ mod tests {
     #[test]
     fn roman_numbers() {
         assert_eq!([4, 9, 14, 18, 19, 20].map(roman), ["IV", "IX", "XIV", "XVIII", "XIX", "XX"]);
+    }
+
+    #[test]
+    fn reads_the_level_of_gems() {
+        for level in 1..=20 {
+            let mut img = Image { w: 100, h: 1080, bgra: vec![0; 100 * 1080 * 4] };
+            let mut left = 32;
+            for c in roman(level).chars() {
+                let (_, next, rows) = ROMAN.iter().find(|r| r.0 == c).unwrap();
+                for (y, row) in rows.iter().enumerate() {
+                    for (x, b) in row.bytes().enumerate().filter(|(_, b)| *b != b'.') {
+                        let i = ((510 + y) * 100 + left + x) * 4;
+                        img.bgra[i..i + 3].fill(if b == b'#' { 255 } else { 128 });
+                    }
+                }
+                left += next;
+            }
+            assert_eq!(roman_level(&img, 50.0, 500.0, 1.0), Some(level));
+        }
+        assert_eq!(roman_level(&Image { w: 100, h: 1080, bgra: vec![0; 100 * 1080 * 4] }, 50.0, 500.0, 1.0), None);
     }
 
     #[test]
