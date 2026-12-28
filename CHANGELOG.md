@@ -3,6 +3,23 @@
 Neueste Version oben. Der Abschnitt einer Version wird beim Release automatisch zur
 Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was ist neu“.
 
+## 0.1.9 – 2026-12-29
+
+Kleines Update für den Stash-Ninja: Er bewertet jetzt auch dein Inventar und kennt mehr Truhen-Tabs. Dazu haben die Items aus dem Conquerors-Tab der Currency Exchange endlich Preise.
+
+### Stash-Ninja (F10)
+- Neu: Wert deines Inventars. Nach der Map Inventar öffnen und F10 drücken, schon siehst du den Preis pro Stück und den Gesamtwert. Es zählt alles, was man an der Currency Exchange handelt
+- Ist die Truhe auch offen, bekommen Truhe und Inventar je eine eigene Summe
+- Die Spezial-Tabs für Ritual, Expedition, Delirium und Abyss werden erkannt
+- Auch Items ohne Stapelzahl bekommen einen Preis, z. B. Breachstones, Signets, Reliquary Keys und Lineage Gems
+
+### Preise
+- Die Items aus dem Conquerors-Tab (Sanguar Resin, Hides, Bloodvials …) haben jetzt Preise: im Preis-Check (Ctrl+E), im Stash-Ninja und auf der Economy-Seite
+- Gibt es für ein Item gerade keinen Kurs, steht das jetzt klar im Preis-Check
+
+### Korrigiert
+- Uncut Support Gems im Gem-Tab wurden alle als Level 1 gezählt und deshalb zu billig bewertet
+
 ## 0.1.8 – 2026-12-21
 
 Das bisher größte Update: Die App zeigt dir jetzt, was in deiner Truhe steckt, ob sich ein Logbook lohnt, wie lange deine Maps dauern und was starke Spieler an deinem Build anders machen.
