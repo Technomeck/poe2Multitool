@@ -2,6 +2,7 @@
 //! Loaded once in the background and refreshed at most every 30 minutes.
 
 use crate::http;
+use crate::item::{Item, Rarity};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +28,7 @@ pub const EXCHANGE_TYPES: &[&str] = &[
     "Delirium",
     "Breach",
     "Verisium",
+    "Forgemarks",
 ];
 
 /// poe.ninja "stash item" categories (uniques).
@@ -42,7 +44,7 @@ pub const UNIQUE_TYPES: &[&str] = &[
     "PrecursorTablets",
 ];
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PriceEntry {
     pub name: String,
     /// value in Divine Orbs
@@ -105,6 +107,16 @@ impl EconomyData {
         self.index.get(&name.trim().to_lowercase()).map(|&i| &self.items[i])
     }
 
+    /// Price of an item from the clipboard.
+    pub fn find_item(&self, it: &Item) -> Option<&PriceEntry> {
+        if it.rarity == Rarity::Unique {
+            return self.find_unique(&it.name, &it.base);
+        }
+        // uncut gems: "Uncut Skill Gem" with "Level: 19" below is "Uncut Skill Gem (Level 19)" on the market
+        let with_level = it.gem_level.map(|l| format!("{} (Level {l})", it.name));
+        self.find(&it.name).or_else(|| self.find(&with_level?)).or_else(|| self.find(&it.base))
+    }
+
     pub fn in_category<'a>(&'a self, cat: &'a str) -> impl Iterator<Item = &'a PriceEntry> + 'a {
         self.items.iter().filter(move |e| e.category == cat)
     }
@@ -160,7 +172,7 @@ impl Economy {
 
     fn cache_name(league: &str) -> String {
         let slug: String = league.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-        format!("economy3-{}.json", slug.to_lowercase())
+        format!("economy4-{}.json", slug.to_lowercase())
     }
 
     /// Cached prices regardless of age (for the offline screenshot test mode).
@@ -432,10 +444,28 @@ mod tests {
     }
 
     #[test]
+    fn finds_copied_items() {
+        let e = |name: &str, div: f64| PriceEntry { name: name.into(), div, ..Default::default() };
+        let mut d = EconomyData::default();
+        d.items = vec![e("Sanguar Resin", 0.1), e("Uncut Skill Gem (Level 18)", 0.2), e("Uncut Skill Gem (Level 19)", 0.3), e("Arakaali's Lust", 0.4)];
+        d.build_index();
+        let div = |text: &str| d.find_item(&crate::item::parse(text).unwrap()).map(|e| e.div);
+        assert_eq!(div("Item Class: Stackable Currency\nRarity: Currency\nSanguar Resin\n--------\nStack Size: 1/20"), Some(0.1));
+        assert_eq!(div("Item Class: Uncut Skill Gems\nRarity: Currency\nUncut Skill Gem\n--------\nLevel: 19"), Some(0.3));
+        assert_eq!(div("Item Class: Uncut Skill Gems\nRarity: Currency\nUncut Skill Gem (Level 18)"), Some(0.2));
+        assert_eq!(div("Item Class: Support Gems\nRarity: Gem\nArakaali's Lust\n--------\nSupport"), Some(0.4));
+        assert_eq!(div("Item Class: Stackable Currency\nRarity: Currency\nMark of Silas"), None);
+    }
+
+    #[test]
     #[ignore]
     fn live_fetch() {
         let t = std::time::Instant::now();
         let d = super::fetch_all("Conquerors of Wraeclast").unwrap();
+        for ty in EXCHANGE_TYPES {
+            println!("{ty}: {}", d.in_category(ty).count());
+            assert!(d.in_category(ty).count() > 0, "{ty} is empty");
+        }
         println!("{} items in {:?}, spark sample {:?}", d.items.len(), t.elapsed(), d.items.first().map(|i| &i.spark));
     }
 }

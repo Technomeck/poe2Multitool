@@ -821,7 +821,7 @@ impl App {
                 ui.label(theme::dim(format!("Stand: vor {} min", eco.age_minutes())).small());
                 if ui.small_button("Auf poe.ninja").clicked() {
                     let slug: String = league.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
-                    win::open_url(&format!("https://poe.ninja/poe2/economy/{slug}/{}", kebab(v.category)));
+                    win::open_url(&format!("https://poe.ninja/poe2/economy/{slug}/{}", ninja_slug(v.category)));
                 }
             });
         });
@@ -1465,11 +1465,7 @@ impl App {
         let icons = &self.icons;
         let p = self.price.as_mut().unwrap();
         let unique = p.item.rarity == item::Rarity::Unique;
-        let market = ecor.and_then(|e| {
-            (if unique { e.find_unique(&p.item.name, &p.item.base) } else { e.find(&p.item.name) })
-                .or_else(|| if unique || p.item.base == p.item.name { None } else { e.find(&p.item.base) })
-                .cloned()
-        });
+        let market = ecor.and_then(|e| e.find_item(&p.item)).cloned();
         let trade_icon = match &p.trade {
             TradeState::Done(r) => r.icon.clone(),
             _ => None,
@@ -1546,6 +1542,11 @@ impl App {
                             }
                             None if matches!(p.trade, TradeState::Loading) || !p.filters_ready => {
                                 ui.spinner();
+                            }
+                            None if p.item.is_stackable() => {
+                                let text = if ecor.is_some() { "zurzeit kein Kurs" } else { "Preise werden geladen…" };
+                                ui.label(RichText::new(text).color(pal().text_dim).size(16.0))
+                                    .on_hover_text("poe.ninja führt für dieses Item gerade keinen Kurs, es wird also kaum gehandelt.");
                             }
                             None => {
                                 ui.label(RichText::new("kein Preis gefunden").color(pal().text_dim).size(16.0));
@@ -2568,6 +2569,7 @@ const ECO_CATEGORIES: &[(&str, &str)] = &[
     ("Delirium", "Delirium"),
     ("Breach", "Breach"),
     ("Verisium", "Verisium"),
+    ("Forgemarks", "Conquerors"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2592,7 +2594,19 @@ impl Default for EcoView {
     }
 }
 
-/// "UncutGems" -> "uncut-gems" (poe.ninja URL slug)
+/// Page of a category on poe.ninja.
+fn ninja_slug(category: &str) -> String {
+    match category {
+        "Abyss" => "abyssal-bones".into(),
+        "Ritual" => "omens".into(),
+        "Delirium" => "liquid-emotions".into(),
+        "Breach" => "breach-catalyst".into(),
+        "Forgemarks" => "forgemarks-and-bloodmarks".into(),
+        c => kebab(c),
+    }
+}
+
+/// "UncutGems" -> "uncut-gems"
 fn kebab(s: &str) -> String {
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {

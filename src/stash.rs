@@ -34,8 +34,8 @@ const MIN_PAGE: f32 = 0.7;
 /// Contrast compared with the icon: ~0.2 for dimmed (empty) slots, ~1 for owned items.
 const MIN_CONTRAST: f32 = 0.5;
 /// Everything that stacks and is traded in bulk.
-const CATEGORIES: [&str; 12] =
-    ["Currency", "Fragments", "Abyss", "Essences", "SoulCores", "Idols", "Runes", "Ritual", "Expedition", "Delirium", "Breach", "Verisium"];
+const CATEGORIES: [&str; 13] =
+    ["Currency", "Fragments", "Abyss", "Essences", "SoulCores", "Idols", "Runes", "Ritual", "Expedition", "Delirium", "Breach", "Verisium", "Forgemarks"];
 /// Fewer pieces than this traded: the price is only a rough guess.
 const THIN_MARKET: f64 = 20.0;
 
