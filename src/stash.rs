@@ -33,9 +33,14 @@ const MIN_FIT: f32 = 0.78;
 const MIN_PAGE: f32 = 0.7;
 /// Contrast compared with the icon: ~0.2 for dimmed (empty) slots, ~1 for owned items.
 const MIN_CONTRAST: f32 = 0.5;
+/// The same for items without a stack size, where nothing else tells that it is a market item.
+const MIN_FIT_SINGLE: f32 = 0.85;
+const MIN_CONTRAST_SINGLE: f32 = 0.7;
 /// Everything that stacks and is traded in bulk.
-const CATEGORIES: [&str; 13] =
-    ["Currency", "Fragments", "Abyss", "Essences", "SoulCores", "Idols", "Runes", "Ritual", "Expedition", "Delirium", "Breach", "Verisium", "Forgemarks"];
+const CATEGORIES: [&str; 14] = [
+    "Currency", "Fragments", "Abyss", "Essences", "SoulCores", "Idols", "Runes", "Ritual", "Expedition", "Delirium", "Breach", "Verisium", "Forgemarks",
+    "LineageSupportGems",
+];
 /// Fewer pieces than this traded: the price is only a rough guess.
 const THIN_MARKET: f64 = 20.0;
 
@@ -394,7 +399,7 @@ fn special_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons
         let at = (slot.x * s, slot.y * s);
         let count = slot.count(img, s);
         if slot.names.is_empty() {
-            cells.extend(count.and_then(|c| identify(img, origin, eco, icons, at, c, s, debug)));
+            cells.extend(identify(img, origin, eco, icons, at, count, s, debug));
             continue;
         }
         let Some(entry) = entry_of(eco, slot) else { continue };
@@ -486,16 +491,22 @@ fn roman(mut n: u32) -> String {
     out
 }
 
-/// Which item lies in the slot around `at`; None if no stackable market item fits really well.
+/// Which item lies in the slot around `at`; None if no market item fits really well.
+/// `count`: stack size and its right end, None = none visible (breachstones, keys, lineage gems).
 #[allow(clippy::too_many_arguments)]
-fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, at: (f32, f32), count: (u32, f32), s: f32, debug: &mut Vec<String>) -> Option<StashCell> {
+fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, at: (f32, f32), count: Option<(u32, f32)>, s: f32, debug: &mut Vec<String>) -> Option<StashCell> {
     let (mut fit, mut contrast, mut url, size) = (0.0, 0.0, "", (ICON * s, ICON * s));
     // items with a level, and thin ones that need the exact place: only if nothing fits as it is
-    for (level, off) in [(false, 0.0), (true, 0.0), (false, -1.5), (false, 1.5)] {
-        let text = Text { level, ..covered(count.1) };
+    let tries: &[(bool, f32)] = if count.is_some() { &[(false, 0.0), (true, 0.0), (false, -1.5), (false, 1.5)] } else { &[(false, 0.0)] };
+    for &(level, off) in tries {
+        let text = count.map_or(Text { count: 0.0, level }, |c| Text { level, ..covered(c.1) });
         let (x, y) = (at.0 + off * s, at.1 + off * s);
         let mut rough: Vec<(f32, &String)> = icons.iter().map(|(url, icon)| (compare(img, icon, x, y, size, text, 2).0, url)).collect();
         rough.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // empty slots and equipment
+        if count.is_none() && rough.first().map_or(true, |r| r.0 < 0.5) {
+            return None;
+        }
         for (_, u) in rough.iter().take(8).filter(|(_, u)| !level || u.contains("gemcurrency")) {
             let (f, c) = compare_near(img, &icons[*u], at.0, at.1, size, text, s);
             if f > fit {
@@ -509,8 +520,13 @@ fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, a
     let mut same: Vec<&PriceEntry> = CATEGORIES.iter().flat_map(|c| eco.in_category(c)).filter(|e| e.icon == url).collect();
     same.sort_by(|a, b| a.div.total_cmp(&b.div));
     let first = *same.first()?;
-    let ok = fit >= MIN_FIT && contrast >= MIN_CONTRAST;
-    debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} {}x {}{}", at.0, at.1, count.0, first.name, if ok { "" } else { " REJECTED" }));
+    let ok = if count.is_some() { fit >= MIN_FIT && contrast >= MIN_CONTRAST } else { fit >= MIN_FIT_SINGLE && contrast >= MIN_CONTRAST_SINGLE };
+    let number = count.map_or(1, |c| c.0);
+    // without a stack size nearly every slot ends up here
+    if !ok && count.is_none() && fit < MIN_FIT {
+        return None;
+    }
+    debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} {number}x {}{}{}", at.0, at.1, if count.is_some() { "" } else { "single " }, first.name, if ok { "" } else { " REJECTED" }));
     if !ok {
         return None;
     }
@@ -530,7 +546,7 @@ fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, a
         certain = exact.is_some();
         exact.unwrap_or(first)
     };
-    let mut cell = StashCell::new(&entry.name, Some(entry.clone()), Some(count.0), at, origin);
+    let mut cell = StashCell::new(&entry.name, Some(entry.clone()), Some(number), at, origin);
     cell.rough |= !certain;
     Some(cell)
 }
@@ -576,7 +592,7 @@ fn uncut_gem(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, 
     Some(cell)
 }
 
-/// The cells that show a stack size, and uncut gems.
+/// All market items in these cells.
 fn counted_cells(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, places: &[(f32, f32)], s: f32, debug: &mut Vec<String>) -> Vec<StashCell> {
     let next = AtomicUsize::new(0);
     let out = Mutex::new(Vec::new());
@@ -587,8 +603,8 @@ fn counted_cells(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Ico
                 let Some(&at) = places.get(i) else { break };
                 let mut lines = Vec::new();
                 let cell = match read_count(img, at.0, at.1) {
-                    Some(count) => identify(img, origin, eco, icons, at, count, s, &mut lines),
-                    None => uncut_gem(img, origin, eco, icons, at, s, &mut lines),
+                    Some(count) => identify(img, origin, eco, icons, at, Some(count), s, &mut lines),
+                    None => uncut_gem(img, origin, eco, icons, at, s, &mut lines).or_else(|| identify(img, origin, eco, icons, at, None, s, &mut lines)),
                 };
                 out.lock().unwrap().push((i, cell, lines));
             });
