@@ -171,7 +171,7 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<StashS
     if fit < MIN_MATCH {
         return Err("Essence-Tab nicht gefunden – ist er in deiner Truhe geöffnet?".into());
     }
-    Ok(StashScan { cells, owned: all, slot: SLOT * 0.93 * s, page: "Essences".into(), tab: crate::stash::tab_name(img), debug_lines })
+    Ok(StashScan { cells, owned: all, slot: SLOT * 0.93 * s, page: "Essences".into(), tab: crate::stash::tab_name(img), debug_lines, ..Default::default() })
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ const SAME: u32 = 6;
 const MIN_SPREAD: u32 = 30;
 /// The panel is open while at least this share of its tiles is unchanged. Real captures: 11 % and more
 /// with completely different rewards in the list, at most 0.2 % without the panel.
-const MIN_LEFT: f32 = 0.03;
+pub const MIN_LEFT: f32 = 0.03;
 
 pub struct Panel {
     img: Image,
@@ -40,7 +40,7 @@ impl Panel {
         Self { img, tiles }
     }
 
-    /// Share of the tiles that still look the same (0..1).
+    /// Share of the tiles that still look the same (0..1); open from `MIN_LEFT` on.
     pub fn left(&self, now: &Image) -> f32 {
         if self.tiles.is_empty() || (now.w, now.h) != (self.img.w, self.img.h) {
             return 0.0;
@@ -55,10 +55,6 @@ impl Panel {
             diff <= SAME * 3 * TILE * TILE
         });
         same.count() as f32 / self.tiles.len() as f32
-    }
-
-    pub fn is_open(&self, now: &Image) -> bool {
-        self.left(now) >= MIN_LEFT
     }
 }
 
@@ -131,9 +127,9 @@ mod tests {
     #[test]
     fn closed_panel_is_noticed() {
         let panel = Panel::new(scene(1));
-        assert!(panel.is_open(&scene(1)));
-        assert!(!panel.is_open(&scene(2)));
-        assert!(!panel.is_open(&Image { w: 320, h: 320, bgra: vec![0; 320 * 320 * 4] }));
+        assert!(panel.left(&scene(1)) >= MIN_LEFT);
+        assert!(panel.left(&scene(2)) < MIN_LEFT);
+        assert!(panel.left(&Image { w: 320, h: 320, bgra: vec![0; 320 * 320 * 4] }) < MIN_LEFT);
     }
 
     #[test]
@@ -143,6 +139,6 @@ mod tests {
         let mut now = scene(2);
         let quarter = now.bgra.len() / 4;
         now.bgra[..quarter].copy_from_slice(&scene(1).bgra[..quarter]);
-        assert!(panel.is_open(&now));
+        assert!(panel.left(&now) >= MIN_LEFT);
     }
 }

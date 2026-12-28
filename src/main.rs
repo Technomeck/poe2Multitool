@@ -138,6 +138,13 @@ fn test_scan(kind: &str, path: &str) -> Result<String, String> {
             for c in &r.owned {
                 let _ = writeln!(out, "{:?}x {} = {}{}", c.count, c.name, if c.rough { "~" } else { "" }, eco.format(c.value()));
             }
+            let mut lines = Vec::new();
+            let bag_time = std::time::Instant::now();
+            let bag = stash::inventory(&img, (0, 0), &eco, &mut lines);
+            for l in &lines {
+                let _ = writeln!(out, "  bag {l}");
+            }
+            let _ = writeln!(out, "BAG {} ({} items) in {:?}", eco.format(stash::sum(&bag)), bag.len(), bag_time.elapsed());
             let _ = writeln!(out, "SUM {} ({} items) in {:?}", eco.format(r.total()), r.owned.len(), t.elapsed());
         }
         "ritual" => {

@@ -1,4 +1,4 @@
-# Slots of the special stash tabs on a 1920x1080 screenshot: x y [B = double size] name.
+# Slots of the special stash tabs on a 1920x1080 screenshot: x y [B = double size, W = wide] name.
 # "*" = a free slot for any item, "a / b" = two items with the same icon (which one is unknown).
 @Currency
 64 180 Orb of Transmutation
@@ -326,3 +326,121 @@
 333 443 B Origin Cradle
 520 320 B Shattered Triskelion
 520 443 B The Triskelion Reforged
+@Delirium
+295 210 Simulacrum Splinter
+376 210 Simulacrum
+333 278 Raven's Reflection
+111 352 Diluted Liquid Ire
+178 352 Diluted Liquid Guilt
+246 352 Diluted Liquid Greed
+421 352 Liquid Disgust
+489 352 Liquid Despair
+556 352 Concentrated Liquid Fear
+145 419 Liquid Paranoia
+212 419 Liquid Envy
+455 419 Concentrated Liquid Suffering
+523 419 Concentrated Liquid Isolation
+111 503 Ancient Diluted Liquid Ire
+178 503 Ancient Diluted Liquid Guilt
+246 503 Ancient Diluted Liquid Greed
+421 503 Ancient Liquid Disgust
+489 503 Ancient Liquid Despair
+556 503 Ancient Concentrated Liquid Fear
+145 571 Ancient Liquid Paranoia
+212 571 Ancient Liquid Envy
+455 571 Ancient Concentrated Liquid Suffering
+523 571 Ancient Concentrated Liquid Isolation
+125 659 Potent Liquid Melancholy
+195 659 Potent Liquid Ferocity
+264 659 Potent Liquid Contempt
+400 659 Ancient Potent Liquid Melancholy
+470 659 Ancient Potent Liquid Ferocity
+540 659 Ancient Potent Liquid Contempt
+333 390 *
+333 457 *
+333 524 *
+@Expedition
+197 205 Expedition Logbook
+266 205 Medved's Saga
+333 205 Vorana's Saga
+401 205 Uhtred's Saga
+468 205 Olroth's Saga
+273 327 B Shattered Triskelion
+393 327 B The Triskelion Reforged
+232 428 Verisium
+300 428 Exceptional Verisium
+434 428 Liquid Verisium
+232 496 Medved's Crest of the Circle
+300 496 Vorana's Crest of the Scythe
+367 496 Uhtred's Crest of the Chalice
+434 496 Olroth's Crest of the Sun
+131 570 Runic Alloy
+198 570 Adaptive Alloy
+266 570 Protective Alloy
+333 570 Expansive Alloy
+401 570 Swift Alloy
+468 570 Cyclonic Alloy
+536 570 Prismatic Alloy
+165 637 Mystic Alloy
+232 637 Sovereign Alloy
+300 637 Celestial Alloy
+367 637 Transcendent Alloy
+434 637 The Runebinder's Alloy
+502 637 The Runefather's Alloy
+232 712 Blazing Flux
+300 712 Chilling Flux
+367 712 Crackling Flux
+434 712 Void Flux
+@Abyss
+333 210 Kulemak's Invitation
+333 310 Preserved Cranium
+267 376 Gnawed Jawbone
+333 376 Preserved Jawbone
+398 376 Ancient Jawbone
+234 443 Gnawed Collarbone
+300 443 Preserved Collarbone
+366 443 Ancient Collarbone
+433 443 Altered Collarbone
+267 510 Gnawed Rib
+333 510 Preserved Rib
+398 510 Ancient Rib
+101 674 Omen of Abyssal Echoes
+167 674 Omen of the Sovereign
+234 674 Omen of the Liege
+300 674 Omen of the Blackblooded
+366 674 Omen of Putrefaction
+433 674 Omen of Light
+499 674 Omen of Sinistral Necromancy
+565 674 Omen of Dextral Necromancy
+@Ritual
+232 180 An Audience with the King
+333 180 W Head of the King
+434 180 Call of the Shadows
+377 281 Omen of Gambling
+438 281 Omen of Bartering
+137 369 Omen of Sinistral Exaltation
+198 369 Omen of Dextral Exaltation
+259 369 Omen of Greater Exaltation
+346 369 Omen of Sinistral Erasure
+407 369 Omen of Dextral Erasure
+468 369 Omen of Whittling
+229 430 Omen of Catalysing Exaltation
+346 430 Omen of Chaotic Rarity
+407 430 Omen of Chaotic Quantity
+468 430 Omen of Chaotic Monsters
+529 430 Omen of Chaotic Effectiveness
+154 517 Omen of Sinistral Annulment
+215 517 Omen of Dextral Annulment
+303 517 Omen of Chance
+364 517 Omen of the Ancients
+451 517 Omen of the Blessed
+512 517 Omen of Sanctification
+154 605 Omen of Dextral Crystallisation
+215 605 Omen of Sinistral Crystallisation
+137 706 Omen of Resurgence
+198 706 Omen of Amelioration
+259 706 Omen of Refreshment
+346 706 Omen of the Hunt
+407 706 Omen of Answered Prayers
+468 706 Omen of Secret Compartments
+529 706 Omen of Reinforcements

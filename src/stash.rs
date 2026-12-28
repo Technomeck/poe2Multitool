@@ -6,7 +6,7 @@
 //! Exalted Orb" have the same icon. The icons, which empty slots show dimmed, only tell which tab is open
 //! and what is owned. In normal tabs every cell is looked at on its own: only tradable stackable items show
 //! a stack size in the top left corner, so rings, flasks or belts are never taken for currency.
-//! The essence tab has its own scan (`essences.rs`).
+//! The essence tab has its own scan (`essences.rs`). The inventory is read like a normal tab.
 
 use crate::capture::Image;
 use crate::economy::{EconomyData, PriceEntry};
@@ -22,6 +22,9 @@ const ICON: f32 = 52.0;
 pub const SLOT: f32 = 56.0;
 /// Cells of a normal stash tab: centre of the first one, distance, number per row and column.
 const GRID: (f32, f32, f32, usize) = (44.0, 152.7, 52.6, 12);
+/// The same for the inventory, which sticks to the right edge of the screen: distance of the first cell
+/// from that edge, height, distance, columns, rows.
+const INVENTORY: (f32, f32, f32, usize, usize) = (622.0, 616.5, 52.6, 12, 5);
 /// Icons are compared at this resolution.
 const N: u32 = 40;
 /// Correlation of an icon at its exact place: real items 0.78 to 0.98, any other item up to 0.72.
@@ -30,9 +33,14 @@ const MIN_FIT: f32 = 0.78;
 const MIN_PAGE: f32 = 0.7;
 /// Contrast compared with the icon: ~0.2 for dimmed (empty) slots, ~1 for owned items.
 const MIN_CONTRAST: f32 = 0.5;
+/// The same for items without a stack size, where nothing else tells that it is a market item.
+const MIN_FIT_SINGLE: f32 = 0.85;
+const MIN_CONTRAST_SINGLE: f32 = 0.7;
 /// Everything that stacks and is traded in bulk.
-const CATEGORIES: [&str; 12] =
-    ["Currency", "Fragments", "Abyss", "Essences", "SoulCores", "Idols", "Runes", "Ritual", "Expedition", "Delirium", "Breach", "Verisium"];
+const CATEGORIES: [&str; 14] = [
+    "Currency", "Fragments", "Abyss", "Essences", "SoulCores", "Idols", "Runes", "Ritual", "Expedition", "Delirium", "Breach", "Verisium", "Forgemarks",
+    "LineageSupportGems",
+];
 /// Fewer pieces than this traded: the price is only a rough guess.
 const THIN_MARKET: f64 = 20.0;
 
@@ -67,8 +75,13 @@ pub struct StashScan {
     pub cells: Vec<StashCell>,
     /// everything owned, for the value of the tab (the essence tab has more than badges)
     pub owned: Vec<StashCell>,
+    /// tradable items in the inventory, if it is open
+    pub inventory: Vec<StashCell>,
     /// slot size in screen pixels
     pub slot: f32,
+    /// where the values of the tab and the inventory are shown: left end and middle of the line
+    pub label: (i32, i32),
+    pub inventory_label: (i32, i32),
     /// what kind of special tab this is ("Currency"), empty for normal tabs
     pub page: String,
     /// the player's name of the tab
@@ -79,8 +92,23 @@ pub struct StashScan {
 
 impl StashScan {
     pub fn total(&self) -> f64 {
-        self.owned.iter().map(StashCell::value).sum::<f64>().max(0.0)
+        sum(&self.owned)
     }
+
+    /// Everything that gets a badge.
+    pub fn badges(&self) -> impl Iterator<Item = &StashCell> {
+        self.cells.iter().chain(&self.inventory)
+    }
+
+    /// What the value of the tab belongs to.
+    pub fn title(&self) -> &str {
+        self.tab.as_deref().unwrap_or(&self.page)
+    }
+}
+
+/// Value of some stacks in divines.
+pub fn sum(cells: &[StashCell]) -> f64 {
+    cells.iter().map(StashCell::value).sum::<f64>().max(0.0)
 }
 
 // ------------------------------------------------------------------ comparing icons
@@ -108,8 +136,8 @@ struct Text {
 const COUNT: Text = Text { count: 0.45, level: false };
 
 /// How well the icon is drawn at (cx, cy): (correlation, contrast relative to the icon).
-/// `step` > 1 = only every n-th pixel.
-fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, text: Text, step: usize) -> (f32, f32) {
+/// `size` = drawn width and height, `step` > 1 = only every n-th pixel.
+fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: (f32, f32), text: Text, step: usize) -> (f32, f32) {
     let (mut n, mut sa, mut sb, mut saa, mut sbb, mut sab) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
     for y in (0..N).step_by(step) {
         for x in (0..N).step_by(step) {
@@ -118,7 +146,7 @@ fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, te
             if p[3] <= 140 || (u < text.count && v < 0.32) || (text.level && u > 0.32 && (0.55..0.9).contains(&v)) {
                 continue;
             }
-            let q = sample(img, cx + (u - 0.5) * size, cy + (v - 0.5) * size);
+            let q = sample(img, cx + (u - 0.5) * size.0, cy + (v - 0.5) * size.1);
             for c in 0..3 {
                 let (a, b) = (p[c] as f64, q[c] as f64);
                 n += 1.0;
@@ -141,7 +169,7 @@ fn compare(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, te
 }
 
 /// Best of the places up to 2 px around (cx, cy).
-fn compare_near(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: f32, text: Text, s: f32) -> (f32, f32) {
+fn compare_near(img: &Image, icon: &image::RgbaImage, cx: f32, cy: f32, size: (f32, f32), text: Text, s: f32) -> (f32, f32) {
     let mut best = (0.0, 0.0);
     for dy in -2..=2 {
         for dx in -2..=2 {
@@ -220,43 +248,57 @@ static DIGITS: LazyLock<Vec<Digit>> = LazyLock::new(|| {
 /// Similarity a digit needs, and how bright its strokes have to be (dimmed icons have no numbers).
 const MIN_DIGIT: f32 = 0.8;
 
-/// The white stack size in the top left corner of the slot around (cx, cy): (number, its right end in
-/// 1080p pixels from the centre).
-pub fn read_count(img: &Image, cx: f32, cy: f32) -> Option<(u32, f32)> {
-    const W: usize = 48;
-    const H: usize = 24;
-    let s = img.h as f32 / REF_H;
-    // the darkest channel: white text stays bright, coloured icons do not
-    let mut light = [0f32; W * H];
-    // text is drawn on whole pixels: reading between them would blur it
-    let (left, top) = ((cx - 27.0 * s).round() + 0.5, (cy - 26.0 * s).round() + 0.5);
-    for y in 0..H {
-        for x in 0..W {
-            let p = sample(img, left + x as f32 * s, top + y as f32 * s);
-            light[y * W + x] = p[0].min(p[1]).min(p[2]);
-        }
+/// Small part of the screen in 1080p pixels, reduced to the darkest channel: white text stays bright,
+/// coloured icons do not.
+struct Light {
+    px: Vec<f32>,
+    w: usize,
+    h: usize,
+}
+
+impl Light {
+    /// `left`, `top`: screen pixels.
+    fn new(img: &Image, left: f32, top: f32, w: usize, h: usize) -> Self {
+        let s = img.h as f32 / REF_H;
+        // text is drawn on whole pixels: reading between them would blur it
+        let (left, top) = (left.round() + 0.5, top.round() + 0.5);
+        let at = |i: usize| {
+            let p = sample(img, left + (i % w) as f32 * s, top + (i / w) as f32 * s);
+            p[0].min(p[1]).min(p[2])
+        };
+        Self { px: (0..w * h).map(at).collect(), w, h }
     }
-    let score = |d: &Digit, x0: usize, y0: usize| -> f32 {
-        if x0 + d.w > W || y0 + d.h > H {
+
+    /// How well the character fits at this place (up to 1).
+    fn score(&self, d: &Digit, x0: usize, y0: usize) -> f32 {
+        if x0 + d.w > self.w || y0 + d.h > self.h {
             return 0.0;
         }
         let mut v = [0f32; 13 * 16];
         let v = &mut v[..d.w * d.h];
         for y in 0..d.h {
-            v[y * d.w..(y + 1) * d.w].copy_from_slice(&light[(y0 + y) * W + x0..(y0 + y) * W + x0 + d.w]);
+            let from = (y0 + y) * self.w + x0;
+            v[y * d.w..(y + 1) * d.w].copy_from_slice(&self.px[from..from + d.w]);
         }
         if v.iter().copied().fold(0.0, f32::max) < 180.0 {
             return 0.0;
         }
         normalise(v);
         v.iter().zip(&d.px).map(|(a, b)| a * b).sum()
-    };
+    }
+}
+
+/// The white stack size in the top left corner of the slot around (cx, cy): (number, its right end in
+/// 1080p pixels from the centre).
+pub fn read_count(img: &Image, cx: f32, cy: f32) -> Option<(u32, f32)> {
+    let s = img.h as f32 / REF_H;
+    let light = Light::new(img, cx - 27.0 * s, cy - 26.0 * s, 48, 24);
     let find = |xs: std::ops::RangeInclusive<usize>, ys: std::ops::RangeInclusive<usize>| {
         let mut best: Option<(f32, u32, usize, usize)> = None;
         for d in DIGITS.iter() {
             for x in xs.clone() {
                 for y in ys.clone() {
-                    let q = score(d, x, y);
+                    let q = light.score(d, x, y);
                     if q >= MIN_DIGIT && best.map_or(true, |b| q > b.0) {
                         best = Some((q, d.value, x + d.w, y));
                     }
@@ -287,9 +329,20 @@ fn covered(end: f32) -> Text {
 struct Slot {
     x: f32,
     y: f32,
-    big: bool,
+    /// width and height of the icon
+    size: (f32, f32),
     /// None = any item; two names = same icon
     names: Vec<&'static str>,
+}
+
+impl Slot {
+    /// The stack size, which stands in the top left corner whatever the size of the slot.
+    fn count(&self, img: &Image, s: f32) -> Option<(u32, f32)> {
+        let shift = |icon: f32| if icon > 1.8 * ICON { ICON / 2.0 } else { 0.0 };
+        // the only wide slot is two slots wide, its icon isn't
+        let dx = if self.size.0 > self.size.1 { ICON / 2.0 } else { shift(self.size.0) };
+        read_count(img, (self.x - dx) * s, (self.y - shift(self.size.1)) * s)
+    }
 }
 
 static PAGES: LazyLock<Vec<(&'static str, Vec<Slot>)>> = LazyLock::new(|| {
@@ -303,10 +356,14 @@ static PAGES: LazyLock<Vec<(&'static str, Vec<Slot>)>> = LazyLock::new(|| {
         let mut num = || parts.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
         let (x, y) = (num(), num());
         let name = parts.next().unwrap_or("*").trim();
-        let (big, name) = name.strip_prefix("B ").map_or((false, name), |n| (true, n));
+        let (size, name) = match name.split_at(name.len().min(2)) {
+            ("B ", n) => ((2.0 * ICON, 2.0 * ICON), n),
+            ("W ", n) => ((1.5 * ICON, ICON), n),
+            _ => ((ICON, ICON), name),
+        };
         let names = if name == "*" { Vec::new() } else { name.split(" / ").collect() };
         if let Some((_, slots)) = pages.last_mut() {
-            slots.push(Slot { x, y, big, names });
+            slots.push(Slot { x, y, size, names });
         }
     }
     pages
@@ -325,8 +382,7 @@ fn open_page(img: &Image, eco: &EconomyData, icons: &Icons, s: f32) -> (usize, f
             .iter()
             .filter_map(|slot| {
                 let icon = icons.get(&entry_of(eco, slot)?.icon)?;
-                let size = if slot.big { 2.0 * ICON } else { ICON };
-                Some(compare(img, icon, slot.x * s, slot.y * s, size * s, COUNT, 2).0)
+                Some(compare(img, icon, slot.x * s, slot.y * s, (slot.size.0 * s, slot.size.1 * s), COUNT, 2).0)
             })
             .collect();
         let fit = fits.iter().sum::<f32>() / fits.len().max(1) as f32;
@@ -341,17 +397,14 @@ fn special_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons
     let mut cells = Vec::new();
     for slot in &PAGES[page].1 {
         let at = (slot.x * s, slot.y * s);
-        let count = read_count(img, at.0, at.1);
+        let count = slot.count(img, s);
         if slot.names.is_empty() {
-            cells.extend(count.and_then(|c| identify(img, origin, eco, icons, at, c, s, debug)));
+            cells.extend(identify(img, origin, eco, icons, at, count, s, debug));
             continue;
         }
         let Some(entry) = entry_of(eco, slot) else { continue };
         let Some(icon) = icons.get(&entry.icon) else { continue };
-        let size = if slot.big { 2.0 * ICON } else { ICON };
-        // big slots have the number further out
-        let count = if slot.big { read_count(img, at.0 - 26.0 * s, at.1 - 26.0 * s) } else { count };
-        let (fit, contrast) = compare_near(img, icon, at.0, at.1, size * s, count.map_or(COUNT, |c| covered(c.1)), s);
+        let (fit, contrast) = compare_near(img, icon, at.0, at.1, (slot.size.0 * s, slot.size.1 * s), count.map_or(COUNT, |c| covered(c.1)), s);
         if contrast < MIN_CONTRAST || fit < 0.6 {
             continue;
         }
@@ -381,18 +434,50 @@ fn tier_strokes(img: &Image, cx: f32, cy: f32, s: f32) -> usize {
     }
 }
 
-/// "XVIII" in the bottom right corner (level of a Thaumaturgic Flux).
+/// Roman letters of the level on uncut gems (# = white, + = half), with the distance to the next letter.
+const ROMAN: [(char, usize, [&str; 10]); 3] = [
+    ('I', 5, [".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+.", ".+#+."]),
+    ('V', 9, ["##+....##+", ".##....+#.", ".##....##.", ".+#+...#..", "..##..+#..", "..##..+#..", "..+#+.#...", "...###+...", "...###....", "....##...."]),
+    ('X', 9, ["+##...##.", ".##...#..", "..##.##..", "..####...", "...##....", "...##+...", "..####...", "..#.+#+..", ".#+..##..", "##...+##."]),
+];
+
+static ROMAN_DIGITS: LazyLock<Vec<Digit>> = LazyLock::new(|| {
+    let digit = |(c, _, rows): &(char, usize, [&str; 10])| {
+        let mut px: Vec<f32> = rows.iter().flat_map(|r| r.bytes().map(|b| match b { b'#' => 1.0, b'+' => 0.5, _ => 0.0 })).collect();
+        normalise(&mut px);
+        Digit { value: *c as u32, w: rows[0].len(), h: rows.len(), px }
+    };
+    ROMAN.iter().map(digit).collect()
+});
+
+/// Level of an uncut gem: the Roman number in the bottom right corner of its slot.
 fn roman_level(img: &Image, cx: f32, cy: f32, s: f32) -> Option<u32> {
-    let (x, y) = ((cx - 14.0 * s).max(0.0) as u32, (cy + 4.0 * s).max(0.0) as u32);
-    let mut crop = img.crop(x, y, (42.0 * s) as u32, (22.0 * s) as u32);
-    // dark text on white is read best
-    for p in crop.bgra.chunks_exact_mut(4) {
-        let v = 255 - p[0].min(p[1]).min(p[2]).saturating_sub(110).saturating_mul(2);
-        p[..3].fill(v);
+    let light = Light::new(img, cx - 28.0 * s, cy, 60, 28);
+    let letter = |c: char| ROMAN.iter().position(|r| r.0 == c).unwrap_or(0);
+    let mut best: Option<(f32, u32)> = None;
+    for level in 1..=20 {
+        let letters: Vec<usize> = roman(level).chars().map(letter).collect();
+        for y in 0..=light.h - 10 {
+            for x in 0..light.w {
+                let (mut x, mut fit) = (x, 1f32);
+                for (n, &l) in letters.iter().enumerate() {
+                    // the distances vary by a pixel
+                    let from = if n == 0 { x..=x } else { x.saturating_sub(1)..=x + 1 };
+                    let Some((q, at)) = from.map(|x| (light.score(&ROMAN_DIGITS[l], x, y), x)).max_by(|a, b| a.0.total_cmp(&b.0)) else { break };
+                    fit = fit.min(q);
+                    if fit < MIN_DIGIT {
+                        break;
+                    }
+                    x = at + ROMAN[l].1;
+                }
+                // the longest number that fits: "XV" also contains a "V"
+                if fit >= MIN_DIGIT && best.map_or(true, |(q, l)| (roman(level).len(), fit) > (roman(l).len(), q)) {
+                    best = Some((fit, level));
+                }
+            }
+        }
     }
-    let text: String = crate::ocr::recognize(&crop, 4.0 / s).ok()?.into_iter().map(|l| l.text).collect::<String>().to_uppercase();
-    let text: String = text.chars().map(|c| if matches!(c, 'L' | '1' | '|' | '!') { 'I' } else { c }).filter(|c| matches!(c, 'I' | 'V' | 'X')).collect();
-    (1..=20).find(|&n| roman(n) == text)
+    best.map(|b| b.1)
 }
 
 fn roman(mut n: u32) -> String {
@@ -406,17 +491,24 @@ fn roman(mut n: u32) -> String {
     out
 }
 
-/// Which item lies in the slot around `at`; None if no stackable market item fits really well.
+/// Which item lies in the slot around `at`; None if no market item fits really well.
+/// `count`: stack size and its right end, None = none visible (breachstones, keys, lineage gems).
 #[allow(clippy::too_many_arguments)]
-fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, at: (f32, f32), count: (u32, f32), s: f32, debug: &mut Vec<String>) -> Option<StashCell> {
-    let (mut fit, mut contrast, mut url) = (0.0, 0.0, "");
-    // items with a level: only if nothing fits as it is
-    for level in [false, true] {
-        let text = Text { level, ..covered(count.1) };
-        let mut rough: Vec<(f32, &String)> = icons.iter().map(|(url, icon)| (compare(img, icon, at.0, at.1, ICON * s, text, 2).0, url)).collect();
+fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, at: (f32, f32), count: Option<(u32, f32)>, s: f32, debug: &mut Vec<String>) -> Option<StashCell> {
+    let (mut fit, mut contrast, mut url, size) = (0.0, 0.0, "", (ICON * s, ICON * s));
+    // items with a level, and thin ones that need the exact place: only if nothing fits as it is
+    let tries: &[(bool, f32)] = if count.is_some() { &[(false, 0.0), (true, 0.0), (false, -1.5), (false, 1.5)] } else { &[(false, 0.0)] };
+    for &(level, off) in tries {
+        let text = count.map_or(Text { count: 0.0, level }, |c| Text { level, ..covered(c.1) });
+        let (x, y) = (at.0 + off * s, at.1 + off * s);
+        let mut rough: Vec<(f32, &String)> = icons.iter().map(|(url, icon)| (compare(img, icon, x, y, size, text, 2).0, url)).collect();
         rough.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // empty slots and equipment
+        if count.is_none() && rough.first().map_or(true, |r| r.0 < 0.5) {
+            return None;
+        }
         for (_, u) in rough.iter().take(8).filter(|(_, u)| !level || u.contains("gemcurrency")) {
-            let (f, c) = compare_near(img, &icons[*u], at.0, at.1, ICON * s, text, s);
+            let (f, c) = compare_near(img, &icons[*u], at.0, at.1, size, text, s);
             if f > fit {
                 (fit, contrast, url) = (f, c, u.as_str());
             }
@@ -428,8 +520,13 @@ fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, a
     let mut same: Vec<&PriceEntry> = CATEGORIES.iter().flat_map(|c| eco.in_category(c)).filter(|e| e.icon == url).collect();
     same.sort_by(|a, b| a.div.total_cmp(&b.div));
     let first = *same.first()?;
-    let ok = fit >= MIN_FIT && contrast >= MIN_CONTRAST;
-    debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} {}x {}{}", at.0, at.1, count.0, first.name, if ok { "" } else { " REJECTED" }));
+    let ok = if count.is_some() { fit >= MIN_FIT && contrast >= MIN_CONTRAST } else { fit >= MIN_FIT_SINGLE && contrast >= MIN_CONTRAST_SINGLE };
+    let number = count.map_or(1, |c| c.0);
+    // without a stack size nearly every slot ends up here
+    if !ok && count.is_none() && fit < MIN_FIT {
+        return None;
+    }
+    debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} {number}x {}{}{}", at.0, at.1, if count.is_some() { "" } else { "single " }, first.name, if ok { "" } else { " REJECTED" }));
     if !ok {
         return None;
     }
@@ -449,15 +546,54 @@ fn identify(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, a
         certain = exact.is_some();
         exact.unwrap_or(first)
     };
-    let mut cell = StashCell::new(&entry.name, Some(entry.clone()), Some(count.0), at, origin);
+    let mut cell = StashCell::new(&entry.name, Some(entry.clone()), Some(number), at, origin);
     cell.rough |= !certain;
     Some(cell)
 }
 
-/// Cells of a normal tab that show a stack size.
 fn normal_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s: f32, debug: &mut Vec<String>) -> Vec<StashCell> {
     let (x0, y0, step, n) = GRID;
     let places: Vec<(f32, f32)> = (0..n * n).map(|i| ((x0 + (i % n) as f32 * step) * s, (y0 + (i / n) as f32 * step) * s)).collect();
+    counted_cells(img, origin, eco, icons, &places, s, debug)
+}
+
+/// Tradable items in the inventory; empty if it isn't open.
+pub fn inventory(img: &Image, origin: (i32, i32), eco: &EconomyData, debug: &mut Vec<String>) -> Vec<StashCell> {
+    let s = img.h as f32 / REF_H;
+    let (right, y0, step, cols, rows) = INVENTORY;
+    let x0 = img.w as f32 - right * s;
+    let places: Vec<(f32, f32)> = (0..cols * rows).map(|i| (x0 + (i % cols) as f32 * step * s, (y0 + (i / cols) as f32 * step) * s)).collect();
+    counted_cells(img, origin, eco, &icons(eco), &places, s, debug)
+}
+
+/// Where the value of the inventory stands: left end and middle of the line, right of the gold.
+pub fn inventory_label(game: crate::win::Rect) -> (i32, i32) {
+    let s = game.h as f32 / REF_H;
+    (game.x + game.w - (520.0 * s) as i32, game.y + (880.0 * s) as i32)
+}
+
+/// Uncut gem in the slot around `at`. They don't stack and show their level ("XVIII") instead of a number.
+fn uncut_gem(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, at: (f32, f32), s: f32, debug: &mut Vec<String>) -> Option<StashCell> {
+    let text = Text { count: 0.0, level: true };
+    let size = (ICON * s, ICON * s);
+    let fits = gem_icons(eco, icons).into_iter().filter(|(_, icon)| compare(img, icon, at.0, at.1, size, text, 2).0 > 0.5);
+    let ((fit, contrast), kind) = fits.map(|(k, icon)| (compare_near(img, icon, at.0, at.1, size, text, s), k)).max_by(|a, b| a.0 .0.total_cmp(&b.0 .0))?;
+    let level = (fit >= MIN_FIT && contrast >= MIN_CONTRAST).then(|| roman_level(img, at.0, at.1, s));
+    debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} Uncut {kind} Gem {level:?}", at.0, at.1));
+    let kind = format!("Uncut {kind} Gem (Level ");
+    let level = level?;
+    // level not readable: at least the cheapest one
+    let entry = match level {
+        Some(l) => eco.find(&format!("{kind}{l})"))?,
+        None => eco.in_category("UncutGems").filter(|e| e.name.starts_with(&kind)).min_by(|a, b| a.div.total_cmp(&b.div))?,
+    };
+    let mut cell = StashCell::new(&entry.name, Some(entry.clone()), Some(1), at, origin);
+    cell.rough |= level.is_none();
+    Some(cell)
+}
+
+/// All market items in these cells.
+fn counted_cells(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, places: &[(f32, f32)], s: f32, debug: &mut Vec<String>) -> Vec<StashCell> {
     let next = AtomicUsize::new(0);
     let out = Mutex::new(Vec::new());
     std::thread::scope(|sc| {
@@ -465,11 +601,12 @@ fn normal_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons,
             sc.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&at) = places.get(i) else { break };
-                if let Some(count) = read_count(img, at.0, at.1) {
-                    let mut lines = Vec::new();
-                    let cell = identify(img, origin, eco, icons, at, count, s, &mut lines);
-                    out.lock().unwrap().push((i, cell, lines));
-                }
+                let mut lines = Vec::new();
+                let cell = match read_count(img, at.0, at.1) {
+                    Some(count) => identify(img, origin, eco, icons, at, Some(count), s, &mut lines),
+                    None => uncut_gem(img, origin, eco, icons, at, s, &mut lines).or_else(|| identify(img, origin, eco, icons, at, None, s, &mut lines)),
+                };
+                out.lock().unwrap().push((i, cell, lines));
             });
         }
     });
@@ -485,7 +622,15 @@ fn normal_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons,
 
 // ------------------------------------------------------------------ gem tab
 
-/// Uncut gems of the gem tab: the headings "Level 19" say how high the gems below them are.
+/// Icons of the three kinds of uncut gems.
+fn gem_icons<'a>(eco: &EconomyData, icons: &'a Icons) -> Vec<(&'static str, &'a image::RgbaImage)> {
+    ["Skill", "Support", "Spirit"]
+        .into_iter()
+        .filter_map(|k| Some((k, icons.get(&eco.in_category("UncutGems").find(|e| e.name.starts_with(&format!("Uncut {k} Gem")))?.icon)?)))
+        .collect()
+}
+
+/// Uncut gems of the gem tab, in rows below headings like "Level 19".
 fn gem_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s: f32, debug: &mut Vec<String>) -> Option<Vec<StashCell>> {
     let (x0, y0) = ((28.0 * s) as u32, (185.0 * s) as u32);
     let crop = img.crop(x0, y0, (130.0 * s) as u32, (570.0 * s) as u32);
@@ -502,10 +647,7 @@ fn gem_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s:
         return None;
     }
     heads.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let kinds: Vec<(&str, &image::RgbaImage)> = ["Skill", "Support", "Spirit"]
-        .iter()
-        .filter_map(|k| Some((*k, icons.get(&eco.in_category("UncutGems").find(|e| e.name.starts_with(&format!("Uncut {k} Gem")))?.icon)?)))
-        .collect();
+    let kinds = gem_icons(eco, icons);
     let mut cells = Vec::new();
     for (i, &(y, level)) in heads.iter().enumerate() {
         let end = heads.get(i + 1).map_or(745.0 * s, |h| h.0 - 14.0 * s);
@@ -514,11 +656,13 @@ fn gem_tab(img: &Image, origin: (i32, i32), eco: &EconomyData, icons: &Icons, s:
             for col in 0..12 {
                 let at = ((54.0 + 48.0 * col as f32) * s, row);
                 let text = Text { count: 0.0, level: true };
-                let best = kinds.iter().map(|(k, icon)| (compare_near(img, icon, at.0, at.1, 47.0 * s, text, s), *k)).max_by(|a, b| a.0 .0.total_cmp(&b.0 .0));
+                let best = kinds.iter().map(|(k, icon)| (compare_near(img, icon, at.0, at.1, (47.0 * s, 47.0 * s), text, s), *k)).max_by(|a, b| a.0 .0.total_cmp(&b.0 .0));
                 let Some(((fit, contrast), kind)) = best else { continue };
                 if contrast < MIN_CONTRAST || fit < MIN_FIT {
                     continue;
                 }
+                // support gems all lie below "Level 1", whatever their own level is
+                let level = roman_level(img, at.0, at.1, s).unwrap_or(level);
                 let name = format!("Uncut {kind} Gem (Level {level})");
                 debug.push(format!("({:4.0},{:4.0}) fit {fit:.2} contrast {contrast:.2} {name}", at.0, at.1));
                 if let Some(e) = eco.find(&name) {
@@ -571,7 +715,9 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<StashS
         (PAGES[page].0, special_tab(img, origin, eco, &icons, page, s, &mut lines))
     } else {
         let cells = normal_tab(img, origin, eco, &icons, s, &mut lines);
-        match cells.is_empty().then(|| gem_tab(img, origin, eco, &icons, s, &mut lines)).flatten() {
+        // the gem tab has other slots, but one of its gems can lie in the grid of a normal tab by chance
+        let only_gems = cells.iter().all(|c| c.item.as_ref().is_some_and(|i| i.category == "UncutGems"));
+        match only_gems.then(|| gem_tab(img, origin, eco, &icons, s, &mut lines)).flatten() {
             Some(gems) => ("Gems", gems),
             None => ("", cells),
         }
@@ -579,7 +725,7 @@ pub fn scan(img: &Image, origin: (i32, i32), eco: &EconomyData) -> Result<StashS
     let tab = tab_name(img);
     lines.insert(0, format!("page {title:?} (best {} {fit:.2}), tab {tab:?}, icons {load:?}, all {:?}", PAGES[page].0, t.elapsed()));
     log::info!("stash scan: {}", lines[0]);
-    Ok(StashScan { owned: cells.clone(), cells, slot: SLOT * s, page: title.into(), tab, debug_lines: lines })
+    Ok(StashScan { owned: cells.clone(), cells, slot: SLOT * s, page: title.into(), tab, debug_lines: lines, ..Default::default() })
 }
 
 // ------------------------------------------------------------------ what the tabs were worth
@@ -650,7 +796,7 @@ mod tests {
     #[test]
     fn slot_table_is_complete() {
         let count = |t: &str| PAGES.iter().find(|p| p.0 == t).map_or(0, |p| p.1.len());
-        assert_eq!((count("Currency"), count("Catalysts"), PAGES.len()), (51, 29, 8));
+        assert_eq!((count("Currency"), count("Catalysts"), PAGES.len()), (51, 29, 12));
         assert!(PAGES.iter().flat_map(|p| &p.1).all(|s| (30.0..640.0).contains(&s.x) && (140.0..740.0).contains(&s.y)));
         // every special tab can hold an item only once
         for (title, slots) in PAGES.iter() {
@@ -672,6 +818,26 @@ mod tests {
     #[test]
     fn roman_numbers() {
         assert_eq!([4, 9, 14, 18, 19, 20].map(roman), ["IV", "IX", "XIV", "XVIII", "XIX", "XX"]);
+    }
+
+    #[test]
+    fn reads_the_level_of_gems() {
+        for level in 1..=20 {
+            let mut img = Image { w: 100, h: 1080, bgra: vec![0; 100 * 1080 * 4] };
+            let mut left = 32;
+            for c in roman(level).chars() {
+                let (_, next, rows) = ROMAN.iter().find(|r| r.0 == c).unwrap();
+                for (y, row) in rows.iter().enumerate() {
+                    for (x, b) in row.bytes().enumerate().filter(|(_, b)| *b != b'.') {
+                        let i = ((510 + y) * 100 + left + x) * 4;
+                        img.bgra[i..i + 3].fill(if b == b'#' { 255 } else { 128 });
+                    }
+                }
+                left += next;
+            }
+            assert_eq!(roman_level(&img, 50.0, 500.0, 1.0), Some(level));
+        }
+        assert_eq!(roman_level(&Image { w: 100, h: 1080, bgra: vec![0; 100 * 1080 * 4] }, 50.0, 500.0, 1.0), None);
     }
 
     #[test]
@@ -708,5 +874,28 @@ mod tests {
         // unknown normal tab: nothing to remember it by
         remember(&mut v, &scan(None, "", 4), 6);
         assert_eq!(v.len(), 3);
+    }
+
+    /// Which items a slot shows, to add the slots of another special tab:
+    /// SHOT=<screenshot> ECONOMY=<economy3-....json> SLOTS="x,y x,y,B ..." cargo test fitting_items -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn fitting_items() {
+        let env = |k: &str| std::env::var(k).unwrap();
+        let mut eco: EconomyData = serde_json::from_str(&std::fs::read_to_string(env("ECONOMY")).unwrap()).unwrap();
+        eco.build_index();
+        let rgba = image::open(env("SHOT")).unwrap().to_rgba8();
+        let bgra = rgba.pixels().flat_map(|p| [p.0[2], p.0[1], p.0[0], 255]).collect();
+        let img = Image { w: rgba.width(), h: rgba.height(), bgra };
+        let icons = icons(&eco);
+        for slot in env("SLOTS").split_whitespace() {
+            let v: Vec<&str> = slot.split(',').collect();
+            let (x, y): (f32, f32) = (v[0].parse().unwrap(), v[1].parse().unwrap());
+            let size = if v.len() > 2 { (2.0 * ICON, 2.0 * ICON) } else { (ICON, ICON) };
+            let mut fits: Vec<_> = icons.iter().map(|(url, icon)| (compare_near(&img, icon, x, y, size, COUNT, 1.0), url)).collect();
+            fits.sort_by(|a, b| b.0 .0.total_cmp(&a.0 .0));
+            let text: Vec<String> = fits.iter().take(4).map(|((f, c), u)| format!("{f:.2} c{c:.2} {}", eco.items.iter().filter(|e| e.icon == **u).map(|e| e.name.as_str()).collect::<Vec<_>>().join(" / "))).collect();
+            println!("{slot} {:?} | {}", read_count(&img, x, y).map(|c| c.0), text.join(" | "));
+        }
     }
 }
