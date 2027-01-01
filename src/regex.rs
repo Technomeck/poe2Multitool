@@ -46,19 +46,24 @@ pub struct Source {
 
 #[derive(Deserialize)]
 pub struct Waystones {
+    /// picture (address)
+    pub icon: String,
     pub mods: Vec<Mod>,
+    /// what most players want to avoid, as one switch each (`Hide`)
+    pub groups: Vec<Group>,
+    /// what only some builds want to avoid
     pub switches: Vec<Switch>,
-    worst: Worst,
     names: Names,
     other: Vec<String>,
 }
 
-/// Waystones hardly anybody wants to run, to sort out a full stash tab once.
 #[derive(Deserialize)]
-struct Worst {
-    mods: Vec<String>,
+pub struct Group {
+    pub id: String,
+    pub label: String,
+    pub mods: Vec<String>,
     #[serde(flatten)]
-    reason: Reason,
+    pub reason: Reason,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +78,7 @@ pub struct Tablets {
 pub struct Mechanic {
     /// "Abyss"
     pub label: String,
+    pub icon: String,
     /// "Abyss Tablet"
     base: String,
     /// the Item Rarity mod (level 5)
@@ -445,10 +451,38 @@ pub struct Choice {
     pub switches: BTreeSet<String>,
     /// mods ticked or unticked by hand (`key`)
     pub mods: BTreeMap<String, bool>,
+    /// groups of waystone mods to hide
+    pub hide: Hide,
     /// everything set by hand instead of levels
     pub pro: bool,
     pub stone: ProStone,
     pub tablet: ProTablet,
+}
+
+/// Dangerous mods give the better loot, so at first only the annoying ones are hidden.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hide {
+    pub annoying: bool,
+    pub deaths: bool,
+    pub tough: bool,
+}
+
+impl Default for Hide {
+    fn default() -> Self {
+        Self { annoying: true, deaths: false, tough: false }
+    }
+}
+
+impl Hide {
+    /// The switch of a `Group`.
+    pub fn of(&mut self, id: &str) -> &mut bool {
+        match id {
+            "deaths" => &mut self.deaths,
+            "tough" => &mut self.tough,
+            _ => &mut self.annoying,
+        }
+    }
 }
 
 /// Waystones in the "Pro" mode.
@@ -486,7 +520,7 @@ pub const USES: u32 = 10;
 
 impl Default for Choice {
     fn default() -> Self {
-        Self { kind: Kind::Waystones, mechanic: "abyss".into(), waystone_level: 3, tablet_level: 3, min_tier: None, switches: Default::default(), mods: Default::default(), pro: false, stone: Default::default(), tablet: Default::default() }
+        Self { kind: Kind::Waystones, mechanic: "abyss".into(), waystone_level: 3, tablet_level: 3, min_tier: None, switches: Default::default(), mods: Default::default(), hide: Hide::default(), pro: false, stone: Default::default(), tablet: Default::default() }
     }
 }
 
@@ -550,19 +584,20 @@ impl Choice {
         m.ratings.get(id).map(|r| &r.reason).or_else(|| m.switches.iter().find(|s| s.adds.contains_key(id)).map(|s| &s.reason))
     }
 
-    /// Without the player's own ticks: the level from which a waystone mod is hidden, or up to which a
-    /// tablet mod counts; then its rank for the order.
+    /// Without the player's own ticks: the level up to which a tablet mod counts (waystones: hidden on
+    /// every level), then its rank for the order.
     fn rule(&self, m: &Mod) -> Option<(u8, u8)> {
         match self.kind {
             Kind::Waystones => {
-                if self.switched().any(|s| s.mods.contains(&m.id)) && m.danger != Some(Danger::Deadly) {
-                    return Some((1, 1));
-                }
-                m.danger.map(|d| match d {
-                    Danger::Deadly => (1, 0),
-                    Danger::Dangerous => (4, 2),
-                    Danger::Annoying => (5, 3),
-                })
+                let mut hide = self.hide;
+                let groups = DATA.waystones.groups.iter().filter(|g| g.mods.contains(&m.id) && *hide.of(&g.id)).map(|g| match g.id.as_str() {
+                    "deaths" if m.danger == Some(Danger::Deadly) => 0,
+                    "deaths" => 1,
+                    "tough" => 2,
+                    _ => 3,
+                });
+                let build = self.switched().any(|s| s.mods.contains(&m.id)).then_some(1);
+                groups.chain(build).min().map(|rank| (1, rank))
             }
             Kind::Tablets => self.rating(&m.id).map(|r| match r {
                 Rating::Top => (5, 1),
@@ -581,10 +616,9 @@ impl Choice {
             Some(true) => Some(rule.map_or(1, |r| r.1.min(1))),
             None => rule
                 .filter(|(l, _)| match self.kind {
-                    // the mode starts with the deadly mods hidden, or with good and top mods wanted
-                    Kind::Waystones if self.pro => *l == 1,
+                    Kind::Waystones => true,
+                    // the mode starts with the good and top mods
                     Kind::Tablets if self.pro => *l >= 3,
-                    Kind::Waystones => self.level() >= *l,
                     Kind::Tablets => self.level() <= *l,
                 })
                 .map(|r| r.1),
@@ -611,10 +645,19 @@ impl Choice {
         plain != *self
     }
 
+    /// Is any single mod ticked or unticked by hand?
+    pub fn ticked(&self) -> bool {
+        let prefix = self.key("");
+        self.mods.keys().chain(self.tablet.rolls.keys().filter(|_| self.pro)).any(|k| k.starts_with(&prefix))
+    }
+
     pub fn reset(&mut self) {
         let (prefix, switches) = (self.key(""), self.switch_key(""));
         self.switches.retain(|k| !k.starts_with(&switches));
         self.mods.retain(|k, _| !k.starts_with(&prefix));
+        if self.kind == Kind::Waystones {
+            self.hide = Hide::default();
+        }
         if self.pro {
             match self.kind {
                 Kind::Waystones => self.stone = ProStone::default(),
@@ -645,7 +688,8 @@ impl Choice {
     pub fn rarity(&self) -> Option<u8> {
         match self.waystone_level {
             0..=2 => None,
-            3 | 4 => Some(25),
+            3 => Some(25),
+            4 => Some(30),
             _ => Some(40),
         }
     }
@@ -758,30 +802,13 @@ pub fn build(c: &Choice) -> Result<Built, String> {
     }
 }
 
-/// The waystones hardly anybody wants: which mods, why, and two regexes.
-pub struct Sort {
-    pub mods: Vec<&'static Mod>,
-    pub reason: &'static Reason,
-    /// lights up only the bad ones, to take them out
-    pub show: String,
-    /// lights up everything else
-    pub hide: String,
-    /// how many of 100 random waystones with 6 mods are bad
-    pub share: f64,
-}
-
-pub fn worst() -> &'static Sort {
-    static SORT: LazyLock<Sort> = LazyLock::new(|| {
-        let w = &DATA.waystones;
-        let ids: Vec<&str> = w.worst.mods.iter().map(String::as_str).collect();
-        let (list, n) = WAYSTONE.join(&ids, MAX_LEN - 3, "|", &|_, s| s.to_string());
-        assert_eq!(n, ids.len());
-        let mods: Vec<&Mod> = w.mods.iter().filter(|m| ids.contains(&m.id.as_str())).collect();
-        let mut c = Choice { pro: true, ..Default::default() };
-        c.mods = w.mods.iter().map(|m| (c.key(&m.id), ids.contains(&m.id.as_str()))).collect();
-        Sort { share: 100.0 - share(&c), mods, reason: &w.worst.reason, show: format!("\"{list}\""), hide: format!("\"!{list}\"") }
-    });
-    &SORT
+/// The other way round: lights up the waystones with one of the hidden mods, to take them out of the
+/// stash. With it how many of 100 random waystones with 6 mods that are.
+pub fn bad(c: &Choice) -> Option<(String, f64)> {
+    let mods = c.selected();
+    let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
+    let (list, _) = WAYSTONE.join(&ids, MAX_LEN - 2, "|", &|_, s| s.to_string());
+    (c.kind == Kind::Waystones && !list.is_empty()).then(|| (format!("\"{list}\""), 100.0 - allowed(c, [0; 5])))
 }
 
 /// How many of 100 random waystones with 6 mods (and a high enough tier) the choice leaves over.
@@ -791,7 +818,11 @@ pub fn share(c: &Choice) -> f64 {
     if revives.is_some_and(|r| r > 0) {
         return 0.0;
     }
-    let min = min.all();
+    allowed(c, min.all())
+}
+
+/// The same for these minimums and the hidden mods only.
+fn allowed(c: &Choice, min: [u32; 5]) -> f64 {
     // what every allowed set of three gives, and how many sets there are
     let sets = |prefix: bool| {
         let all: Vec<&Mod> = DATA.waystones.mods.iter().filter(|m| m.prefix == prefix).collect();
@@ -957,6 +988,11 @@ mod tests {
         Choice { waystone_level: level, ..Default::default() }
     }
 
+    /// One of the 8 combinations.
+    fn hide(bits: usize) -> Hide {
+        Hide { annoying: bits & 1 > 0, deaths: bits & 2 > 0, tough: bits & 4 > 0 }
+    }
+
     fn tablet(mechanic: &str, level: u8) -> Choice {
         Choice { kind: Kind::Tablets, mechanic: mechanic.into(), tablet_level: level, ..Default::default() }
     }
@@ -975,6 +1011,10 @@ mod tests {
                 check(&m.id, &m.reason);
                 assert!(m.reason.sources.len() >= 2, "{}: dangerous needs two sources", m.id);
             }
+        }
+        for g in &DATA.waystones.groups {
+            check(&g.id, &g.reason);
+            assert!(!g.mods.is_empty() && g.mods.iter().all(|m| DATA.waystones.mods.iter().any(|x| x.id == *m)));
         }
         for s in &DATA.waystones.switches {
             check(&s.id, &s.reason);
@@ -1068,6 +1108,8 @@ mod tests {
         let n = DATA.waystones.switches.len();
         for bits in 0..1usize << n {
             let mut c = waystone(1);
+            // all combinations of both would take too long
+            c.hide = hide(bits ^ bits >> 3);
             c.switches = DATA.waystones.switches.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, s)| c.switch_key(&s.id)).collect();
             check(&c);
         }
@@ -1094,6 +1136,7 @@ mod tests {
         let mut c = if rng.below(2) == 0 { waystone(1) } else { tablet(rng.pick(&mechanics), 1) };
         c.min_tier = [None, Some(1 + rng.below(16) as u8)][rng.below(2)];
         c.switches = c.switches().iter().filter(|_| rng.below(4) == 0).map(|s| c.switch_key(&s.id)).collect();
+        c.hide = hide(rng.below(8));
         let some = 1 + rng.below(12);
         c.mods = c.possible().filter_map(|m| (rng.below(some) == 0).then(|| (c.key(&m.id), rng.below(2) == 0))).collect();
         c
@@ -1188,7 +1231,7 @@ mod tests {
                     for rarity in [0, 5, 24, 25, 39, 40, 99, 100, 115, 250] {
                         for revives in 0..=5 {
                             let t = format!("Waystone (Tier {tier})\nRevives Available: {revives}\nItem Rarity: +{rarity}%\nMonster Rarity: +99%");
-                            let want = tier >= min as u32 && (level < 3 || rarity >= if level < 5 { 25 } else { 40 }) && (level < 5 || revives == 0);
+                            let want = tier >= min as u32 && (level < 3 || rarity >= [25, 30, 40][level as usize - 3]) && (level < 5 || revives == 0);
                             assert_eq!(s.finds(&t), want, "{} {t}", b.regex);
                         }
                     }
@@ -1205,7 +1248,12 @@ mod tests {
         let mut c = waystone(3);
         c.switches.insert(c.switch_key("cooldowns"));
         assert!(!finds(&c, stone));
-        assert!(!finds(&waystone(1), &stone.replace("22% more Monster Life", "-7% maximum Player Resistances")));
+        let deadly = stone.replace("22% more Monster Life", "-7% maximum Player Resistances");
+        let mut c = waystone(1);
+        assert!(finds(&c, &deadly));
+        c.hide.deaths = true;
+        assert!(!finds(&c, &deadly));
+        assert!(!finds(&waystone(1), &stone.replace("22% more Monster Life", "Players are periodically Cursed with Temporal Chains")));
         let tab = "Transcendental Apex\nAbyss Tablet\nRarity: Rare\nAdds Abysses to a Map\n9 uses remaining\n3 additional Rare Monsters are spawned from Abysses in Map\n29% increased Gold found in Map";
         assert!((1..=4).all(|l| finds(&tablet("abyss", l), tab)) && !finds(&tablet("abyss", 5), tab));
         assert!(!finds(&tablet("abyss", 1), &tab.replace("Abyss Tablet", "Breach Tablet")));
@@ -1214,11 +1262,12 @@ mod tests {
     #[test]
     fn ticks_by_hand() {
         let mut c = waystone(4);
+        c.hide.deaths = true;
         let m = |id: &str| DATA.waystones.mods.iter().find(|m| m.id == id).unwrap();
         c.toggle(m("penetrating"));
         assert!(!c.is_active(m("penetrating")) && c.adjusted());
         c.toggle(m("penetrating"));
-        assert!(c.is_active(m("penetrating")) && !c.adjusted());
+        assert!(c.is_active(m("penetrating")) && c.mods.is_empty());
         c.toggle(m("tough"));
         c.set_level(1);
         assert!(c.is_active(m("tough")));
@@ -1343,28 +1392,52 @@ mod tests {
     #[test]
     fn share_of_random_waystones() {
         // 2 of 18 suffixes hidden: 16*15*14 / (18*17*16)
-        let deadly = share(&waystone(1));
-        assert!((deadly - 100.0 * 3360.0 / 4896.0).abs() < 0.01, "{deadly}");
+        let annoying = share(&waystone(1));
+        assert!((annoying - 100.0 * 3360.0 / 4896.0).abs() < 0.01, "{annoying}");
         assert!(LEVELS.map(|l| share(&waystone(l))).collect::<Vec<_>>().windows(2).all(|w| w[0] >= w[1]));
         let mut c = Choice { pro: true, ..waystone(1) };
-        assert!((share(&c) - deadly).abs() < 0.01);
+        assert!((share(&c) - annoying).abs() < 0.01);
         // nothing gives more than 130 with six mods
         c.stone.min.drop = 131;
         assert_eq!(share(&c), 0.0);
     }
 
     #[test]
-    fn worst_waystones() {
-        let w = worst();
-        let (show, hide) = (Search::new(&w.show), Search::new(&w.hide));
-        for m in &DATA.waystones.mods {
-            let bad = w.mods.iter().any(|x| x.id == m.id);
-            let t = format!("Cursed Route\nWaystone (Tier 15)\nItem Rarity: +30%\n{}\nCorrupted", text(m, true));
-            assert_eq!((show.finds(&t), hide.finds(&t)), (bad, !bad), "{}", m.id);
+    fn bad_waystones_to_take_out() {
+        let mut c = waystone(5);
+        for i in 0..8 {
+            c.hide = hide(i);
+            let Some((regex, share)) = bad(&c) else {
+                assert_eq!(i, 0);
+                continue;
+            };
+            let s = Search::new(&regex);
+            for m in &DATA.waystones.mods {
+                let t = format!("Cursed Route\nWaystone (Tier 15)\nItem Rarity: +30%\n{}\nCorrupted", text(m, true));
+                assert_eq!(s.finds(&t), c.is_active(m), "{}", m.id);
+            }
+            assert!(share > 0.0 && share < 100.0);
         }
-        // 15*14*13 of 18*17*16 sets of suffixes have none of the three
-        assert!((w.share - 100.0 * (1.0 - 2730.0 / 4896.0)).abs() < 0.01);
-        assert!(!w.reason.why.is_empty());
+        // only the annoying ones: 16*15*14 of 18*17*16 sets of suffixes have none of the two
+        assert!((bad(&waystone(5)).unwrap().1 - 100.0 * (1.0 - 3360.0 / 4896.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn dangerous_mods_stay_until_asked() {
+        let active = |c: &Choice| DATA.waystones.mods.iter().filter(|m| c.is_active(m)).map(|m| m.danger).collect::<Vec<_>>();
+        for pro in [false, true] {
+            let mut c = Choice { pro, ..waystone(5) };
+            assert!(active(&c).iter().all(|d| *d == Some(Danger::Annoying)) && !active(&c).is_empty());
+            c.hide.deaths = true;
+            assert_eq!(active(&c).len(), DATA.waystones.mods.iter().filter(|m| m.danger.is_some()).count());
+            c.reset();
+            assert_eq!(c.hide, Hide::default());
+        }
+        // a selection saved by an older version
+        let old: Choice = serde_json::from_str(r#"{"kind":"Waystones","waystone_level":4,"switches":[]}"#).unwrap();
+        assert!(old.hide.annoying && old.waystone_level == 4);
+        // the strictest level has to leave something over
+        assert!(share(&waystone(5)) > 10.0, "{}", share(&waystone(5)));
     }
 
     #[test]
@@ -1385,7 +1458,7 @@ mod tests {
         let mut c = waystone(3);
         c.pro = true;
         assert!(!c.adjusted());
-        let m = &DATA.waystones.mods[5];
+        let m = DATA.waystones.mods.iter().find(|m| m.id == "penetrating").unwrap();
         c.toggle(m);
         c.stone.min.drop = 80;
         assert!(c.adjusted() && c.is_active(m));

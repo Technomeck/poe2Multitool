@@ -10,7 +10,7 @@ Nicht mit Grinding Gear Games verbunden.
 | Verborgene Mods (Abyss) | `F9` | Liest die drei aufgedeckten (desecrated) Modifier per Windows-OCR und zeigt ihr Tier |
 | Runen-Belohnungen (Expedition) | `F6` | Wert jeder Belohnung im Runeshape-Fenster, auch Skill- und Support-Gems („~“ = geschätzt) |
 | Stash-Ninja | `F10` | Im offenen Truhen-Tab und im Inventar: Marktwert pro Stück auf jedem handelbaren Item (Currency, Fragmente, Runen, Omens, Uncut Gems …) und der Gesamtwert, auch in den Spezial-Tabs für Breach, Ritual, Expedition, Delirium und Abyss; im Dashboard der letzte Wert jedes Tabs mit Zeitpunkt |
-| Regex-Ersteller | – | Suchtext für die Truhe (englischer Client): gute Waystones und Tablets. „Einfach“ nach Strenge, „Pro“ mit Reglern für Item Rarity, Pack Size, Drop Chance usw. Erkennt am Path-of-Building-Code, was deinen Build stört. Mods, Bewertungen und Quellen: `src/regex_mods.json` |
+| Regex-Ersteller | – | Suchtext für die Truhe (englischer Client): lässt gute Waystones und Tablets leuchten, oder die schlechten zum Aussortieren. „Einfach“ mit Sternen und Knöpfen wie „Ich sterbe zu oft“, „Pro“ mit Reglern für jeden Wert. Erkennt am Path-of-Building-Code, was deinen Build stört. Mods, Bewertungen und Quellen: `src/regex_mods.json` |
 | Map-Tracker | – | Spielzeit, Maps pro Tag und Zeit pro Map aus der Logdatei des Spiels, mit Graphen |
 | Inseln & Sagas (Expedition) | `F11` | Weltkarte, Maus auf „Uncharted Waters“: was hinter den Island Rumours steckt, ob sich das Logbook lohnt und welche Saga man benutzt oder verkauft |
 | Amulett-Instilling (Delirium) | `Ctrl+Shift+CapsLock` | Welche Liquid Emotions ergeben welches Notable, inkl. Kosten |

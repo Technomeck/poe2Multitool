@@ -382,6 +382,7 @@
     ]
   },
   "waystones": {
+    "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Maps/EndgameMaps/EndgameMap15.webp",
     "mods": [
       {
         "id": "smothering",
@@ -629,6 +630,29 @@
       },
       { "id": "sleet", "name": "of Sleet", "text": ["Area has patches of Chilled Ground"], "de": "Unterkühlter Boden", "prefix": false, "gives": { "rarity": 12, "drop": 15 } }
     ],
+    "groups": [
+      {
+        "id": "annoying",
+        "label": "Nervige Mods",
+        "mods": ["slowing", "drought"],
+        "why": "Stören, ohne viel zu bringen. Die Map dauert nur länger.",
+        "sources": ["mtmmo", "aida", "vhpg"]
+      },
+      {
+        "id": "deaths",
+        "label": "Ich sterbe zu oft",
+        "mods": ["smothering", "exposure", "penetrating", "fleeting", "destructive"],
+        "why": "Blendet die Mods aus, an denen die meisten sterben. Sie bringen aber auch mehr Beute, du findest also weniger gute Waystones.",
+        "sources": ["raiddex", "aida", "epoe", "dads"]
+      },
+      {
+        "id": "tough",
+        "label": "Monster sind zu zäh",
+        "mods": ["prism", "tough", "buffering", "enfeebling"],
+        "why": "Blendet Mods aus, durch die Monster mehr aushalten oder du weniger Schaden machst.",
+        "sources": ["expcarry", "aida", "rolling"]
+      }
+    ],
     "switches": [
       {
         "id": "ailments",
@@ -655,13 +679,6 @@
       { "id": "cooldowns", "label": "Ich brauche Cooldowns", "mods": ["fatigue"], "why": "Deine Fähigkeiten laden langsamer.", "sources": ["aida"] },
       { "id": "physical", "label": "Ich mache physischen Schaden", "mods": ["enduring"], "why": "Rüstung senkt physischen Trefferschaden.", "sources": ["rolling", "vhpg"] },
       { "id": "attacks", "label": "Ich spiele mit Angriffen (Attacks)", "mods": ["evasion"], "why": "Angriffe verfehlen öfter.", "sources": ["rolling"] },
-      {
-        "id": "low-damage",
-        "label": "Mein Schaden ist noch niedrig",
-        "mods": ["tough", "buffering"],
-        "why": "Kämpfe dauern länger, das ist vor allem bei Bossen gefährlich.",
-        "sources": ["expcarry", "aida"]
-      },
       {
         "id": "low-res",
         "label": "Meine Elementar-Resistenzen sind knapp",
@@ -691,11 +708,6 @@
         "sources": ["dads", "rolling"]
       }
     ],
-    "worst": {
-      "mods": ["exposure", "smothering", "slowing"],
-      "why": "Die zwei tödlichen Mods und Temporal Chains: die will fast niemand in der Map haben.",
-      "sources": ["raiddex", "aida", "dads", "mtmmo"]
-    },
     "names": {
       "first": [
         "Abandoned",
@@ -853,6 +865,7 @@
     "mechanics": {
       "abyss": {
         "label": "Abyss",
+        "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Currency/PrecursorTablets/PrecursorTabletAbyss.webp",
         "base": "Abyss Tablet",
         "rarity": "collector",
         "ratings": {
@@ -908,6 +921,7 @@
       },
       "breach": {
         "label": "Breach",
+        "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Currency/PrecursorTablets/PrecursorTabletBreach.webp",
         "base": "Breach Tablet",
         "rarity": "collector",
         "ratings": {
@@ -957,6 +971,7 @@
       },
       "ritual": {
         "label": "Ritual",
+        "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Currency/PrecursorTablets/PrecursorTabletRitual.webp",
         "base": "Ritual Tablet",
         "rarity": "collector",
         "ratings": {
@@ -997,6 +1012,7 @@
       },
       "delirium": {
         "label": "Delirium",
+        "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Currency/PrecursorTablets/PrecursorTabletDelirium.webp",
         "base": "Delirium Tablet",
         "rarity": "collector",
         "ratings": {
@@ -1042,6 +1058,7 @@
       },
       "expedition": {
         "label": "Expedition",
+        "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Currency/PrecursorTablets/PrecursorTabletExpedition.webp",
         "base": "Expedition Tablet",
         "rarity": "collector",
         "ratings": {
@@ -1090,6 +1107,7 @@
       },
       "temple": {
         "label": "Temple",
+        "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Currency/PrecursorTablets/PrecursorTabletIncursion.webp",
         "base": "Temple Tablet",
         "rarity": "collector",
         "ratings": {
@@ -1129,6 +1147,7 @@
       },
       "irradiated": {
         "label": "Irradiated",
+        "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Currency/PrecursorTablets/PrecursorTabletGeneric.webp",
         "base": "Irradiated Tablet",
         "rarity": "collector",
         "ratings": {
@@ -1158,6 +1177,7 @@
       },
       "overseer": {
         "label": "Overseer",
+        "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Currency/PrecursorTablets/PrecursorTabletBoss.webp",
         "base": "Overseer Tablet",
         "rarity": "collector",
         "ratings": {
@@ -1191,7 +1211,8 @@
         ]
       },
       "allgemein": {
-        "label": "Allgemein",
+        "label": "Alle Tablets",
+        "icon": "https://repoe-fork.github.io/poe2/Art/2DItems/Currency/PrecursorTablets/PrecursorTabletGeneric.webp",
         "base": "Tablet",
         "rarity": "collector",
         "ratings": {
