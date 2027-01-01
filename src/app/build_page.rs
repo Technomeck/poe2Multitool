@@ -31,6 +31,43 @@ pub(super) struct BuildPage {
     tree_error: Option<String>,
 }
 
+impl BuildPage {
+    pub(super) fn load(&mut self) {
+        if !self.loaded {
+            self.loaded = true;
+            if let Some(c) = std::fs::read_to_string(codes_path()).ok().and_then(|t| serde_json::from_str(&t).ok()) {
+                self.codes = c;
+            }
+        }
+        refresh(&mut self.mine, &self.codes.mine);
+    }
+
+    fn save(&self) {
+        if let Ok(json) = serde_json::to_string(&self.codes) {
+            let _ = std::fs::write(codes_path(), json);
+        }
+    }
+
+    /// The player's own character, also used by the regex builder.
+    pub(super) fn set_mine(&mut self, code: &str) {
+        self.codes.mine = code.to_string();
+        refresh(&mut self.mine, &self.codes.mine);
+        self.save();
+    }
+
+    pub(super) fn has_mine(&self) -> bool {
+        !self.codes.mine.trim().is_empty()
+    }
+
+    pub(super) fn mine_result(&self) -> Option<&Result<Build, String>> {
+        self.mine.as_ref().map(|(_, r)| r)
+    }
+
+    pub(super) fn my_build(&self) -> Option<&Build> {
+        parsed(&self.mine)
+    }
+}
+
 fn codes_path() -> std::path::PathBuf {
     crate::settings::data_dir().join("builds.json")
 }
@@ -58,12 +95,7 @@ impl App {
              für Claude: Claude fragt zuerst, was du verbessern willst, und sagt dir dann, was du ändern solltest.",
         );
         let p = &mut self.builds;
-        if !p.loaded {
-            p.loaded = true;
-            if let Some(c) = std::fs::read_to_string(codes_path()).ok().and_then(|t| serde_json::from_str(&t).ok()) {
-                p.codes = c;
-            }
-        }
+        p.load();
 
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -87,9 +119,7 @@ impl App {
                 ui.add_space(6.0);
             }
             if changed {
-                if let Ok(json) = serde_json::to_string(&p.codes) {
-                    let _ = std::fs::write(codes_path(), json);
-                }
+                p.save();
             }
             if ui.button("poe.ninja öffnen").on_hover_text("Charakter suchen, Seite öffnen, Code kopieren").clicked() {
                 win::open_url("https://poe.ninja/poe2/builds");

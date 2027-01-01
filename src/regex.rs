@@ -22,8 +22,18 @@ pub struct Data {
     /// day the texts and ratings were checked (YYYY-MM-DD)
     pub checked: String,
     pub sources: HashMap<String, Source>,
+    gems: Gems,
     pub waystones: Waystones,
     pub tablets: Tablets,
+}
+
+/// Skill names that tell something about a build.
+#[derive(Deserialize)]
+struct Gems {
+    curses: Vec<String>,
+    elemental: Vec<String>,
+    /// physical attacks without an element
+    physical: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -110,8 +120,39 @@ pub struct Mod {
     #[serde(default)]
     on: String,
     pub danger: Option<Danger>,
+    /// waystones: prefix or suffix, and what the mod adds to the values at the top
+    #[serde(default)]
+    prefix: bool,
+    #[serde(default)]
+    pub gives: Gives,
     #[serde(flatten)]
     pub reason: Reason,
+}
+
+/// Values at the top of a waystone; each is the sum of what its mods give.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gives {
+    pub rarity: u32,
+    pub pack: u32,
+    pub monsters: u32,
+    pub power: u32,
+    pub drop: u32,
+}
+
+/// (name on the item, biggest useful minimum, short and still unique piece of the line)
+pub const VALUES: [(&str, u32, &str); 5] =
+    [("Item Rarity", 90, "m rarity:"), ("Pack Size", 50, "size:"), ("Monster Rarity", 100, "r rarity:"), ("Monster Effectiveness", 85, "ness:"), ("Waystone Drop Chance", 150, "chance:")];
+
+impl Gives {
+    /// In the order of `VALUES`.
+    pub fn all(&self) -> [u32; 5] {
+        [self.rarity, self.pack, self.monsters, self.power, self.drop]
+    }
+
+    pub fn set(&mut self, i: usize, v: u32) {
+        *[&mut self.rarity, &mut self.pack, &mut self.monsters, &mut self.power, &mut self.drop][i] = v;
+    }
 }
 
 #[derive(Deserialize)]
@@ -252,8 +293,9 @@ impl Snippets {
     }
 
     /// "a|b|c" of as many mods (from the start) as fit into `room`, and how many that are.
-    fn join(&self, ids: &[&str], room: usize) -> (String, usize) {
-        let all = |size: &HashMap<String, String>, n: usize| ids[..n].iter().filter_map(|i| size.get(*i)).map(String::as_str).collect::<Vec<_>>().join("|");
+    /// `show` makes the piece of the regex out of a mod's snippet.
+    fn join(&self, ids: &[&str], room: usize, between: &str, show: &dyn Fn(&str, &str) -> String) -> (String, usize) {
+        let all = |size: &HashMap<String, String>, n: usize| ids[..n].iter().filter_map(|i| Some(show(i, size.get(*i)?))).collect::<Vec<_>>().join(between);
         for size in &self.0 {
             let s = all(size, ids.len());
             if s.len() <= room {
@@ -288,6 +330,78 @@ static BASE: LazyLock<HashMap<&'static str, String>> = LazyLock::new(|| {
     t.mechanics.values().map(snippet).collect()
 });
 
+// ------------------------------------------------------------------ numbers
+
+/// Regex for a number of at least `min` (1-999). Bigger numbers with more digits match by their end, so
+/// the number must not be fixed to the left. `max`: the biggest number there is, to save characters.
+fn at_least(min: u32, max: u32) -> String {
+    let digits: Vec<u32> = min.to_string().bytes().map(|b| (b - b'0') as u32).collect();
+    let n = digits.len();
+    let range = |a: u32| match a {
+        9 => "9".to_string(),
+        8 => "[89]".to_string(),
+        a => format!("[{a}-9]"),
+    };
+    let mut out = Vec::new();
+    for i in (0..n).rev() {
+        // the same digits before, a bigger one here, anything after; the last place also takes the same
+        let from = if i == n - 1 { digits[i] } else { digits[i] + 1 };
+        // everything after is 0: a bigger digit here includes the number itself
+        if i < n - 1 && digits[i + 1..].iter().all(|d| *d == 0) {
+            out.clear();
+            out.push((i, digits[i]));
+        } else if from <= 9 {
+            out.push((i, from));
+        }
+    }
+    let smallest = |i: usize, d: u32| digits[..i].iter().fold(0, |a, x| a * 10 + x) * 10u32.pow((n - i) as u32) + d * 10u32.pow((n - 1 - i) as u32);
+    let mut parts: Vec<String> = out
+        .into_iter()
+        .filter(|(i, d)| smallest(*i, *d) <= max)
+        .map(|(i, d)| {
+            let before: String = digits[..i].iter().map(u32::to_string).collect();
+            format!("{before}{}{}", range(d), ".".repeat(n - 1 - i))
+        })
+        .collect();
+    if max >= 10u32.pow(n as u32) {
+        parts.push(format!("\\d{}", ".".repeat(n)));
+    }
+    parts.join("|")
+}
+
+/// Snippet of a tablet mod that only matches from a roll on: "(2[89]|3.)%.*of rare m".
+fn rolled(m: &Mod, snippet: &str, min: u32) -> String {
+    let Some((lo, hi)) = m.roll() else { return snippet.to_string() };
+    if min <= lo {
+        return snippet.to_string();
+    }
+    let plain = snippet.trim_start_matches('^');
+    let Some((line, at)) = m.text.iter().map(|l| l.to_lowercase()).find_map(|l| l.find(plain).map(|at| (l, at))) else { return snippet.to_string() };
+    let (Some(open), Some(close)) = (line.find('('), line.find(')')) else { return snippet.to_string() };
+    // "%" or the next letter tells this number from others in the line
+    let after: String = line[close + 1..].chars().take(if line[close + 1..].starts_with('%') { 1 } else { 2 }).collect();
+    let digits = format!("({})", at_least(min.min(hi), hi));
+    let number = format!("{digits}{after}");
+    if open < at && at < close + 1 + after.len() {
+        // the snippet follows at once
+        format!("{digits}{}{snippet}", &line[close + 1..at])
+    } else if open < at {
+        format!("{number}.*{snippet}")
+    } else {
+        format!("{snippet}.*{number}")
+    }
+}
+
+impl Mod {
+    /// Smallest and biggest roll: "(40-20)% less" -> (20, 40).
+    pub fn roll(&self) -> Option<(u32, u32)> {
+        let l = self.text.iter().find(|l| l.contains('('))?;
+        let (a, b) = l.split_once('(')?.1.split_once(')')?.0.split_once('-')?;
+        let (a, b): (u32, u32) = (a.parse().ok()?, b.parse().ok()?);
+        Some((a.min(b), a.max(b)))
+    }
+}
+
 // ------------------------------------------------------------------ choice
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,11 +425,48 @@ pub struct Choice {
     pub switches: BTreeSet<String>,
     /// mods ticked or unticked by hand (`key`)
     pub mods: BTreeMap<String, bool>,
+    /// everything set by hand instead of levels
+    pub pro: bool,
+    pub stone: ProStone,
+    pub tablet: ProTablet,
 }
+
+/// Waystones in the "Pro" mode.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProStone {
+    pub tier: u8,
+    /// minimum of each value, 0 = any
+    pub min: Gives,
+    /// None = any, 0 = exactly none, otherwise at least that many
+    pub revives: Option<u8>,
+    pub corrupted: Option<bool>,
+}
+
+impl Default for ProStone {
+    fn default() -> Self {
+        Self { tier: 15, min: Gives::default(), revives: None, corrupted: None }
+    }
+}
+
+/// Tablets in the "Pro" mode.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProTablet {
+    /// all ticked mods instead of at least one
+    pub all: bool,
+    /// at least that many uses, 0 = any
+    pub uses: u32,
+    /// lowest roll by mod (`key`)
+    pub rolls: BTreeMap<String, u32>,
+}
+
+/// Uses of a fresh tablet; a corrupted one can have up to twice as many.
+pub const USES: u32 = 10;
 
 impl Default for Choice {
     fn default() -> Self {
-        Self { kind: Kind::Waystones, mechanic: "abyss".into(), waystone_level: 3, tablet_level: 3, min_tier: None, switches: Default::default(), mods: Default::default() }
+        Self { kind: Kind::Waystones, mechanic: "abyss".into(), waystone_level: 3, tablet_level: 3, min_tier: None, switches: Default::default(), mods: Default::default(), pro: false, stone: Default::default(), tablet: Default::default() }
     }
 }
 
@@ -333,8 +484,13 @@ impl Choice {
         }
     }
 
-    /// The same mod can be ticked for one mechanic and not for another.
+    /// The same mod can be ticked for one mechanic and not for another, and in one mode only.
     pub fn key(&self, id: &str) -> String {
+        format!("{}{}", if self.pro { "pro/" } else { "" }, self.switch_key(id))
+    }
+
+    /// Switches describe the player, so they count in both modes.
+    pub fn switch_key(&self, id: &str) -> String {
         match self.kind {
             Kind::Waystones => format!("waystone/{id}"),
             Kind::Tablets => format!("{}/{id}", self.mechanic),
@@ -358,7 +514,7 @@ impl Choice {
     }
 
     fn switched(&self) -> impl Iterator<Item = &'static Switch> + '_ {
-        self.switches().iter().filter(|s| self.switches.contains(&self.key(&s.id)))
+        self.switches().iter().filter(|s| self.switches.contains(&self.switch_key(&s.id)))
     }
 
     /// Rating of a tablet mod, including what the switches add.
@@ -383,8 +539,8 @@ impl Choice {
                 }
                 m.danger.map(|d| match d {
                     Danger::Deadly => (1, 0),
-                    Danger::Dangerous => (3, 2),
-                    Danger::Annoying => (4, 3),
+                    Danger::Dangerous => (4, 2),
+                    Danger::Annoying => (5, 3),
                 })
             }
             Kind::Tablets => self.rating(&m.id).map(|r| match r {
@@ -404,6 +560,9 @@ impl Choice {
             Some(true) => Some(rule.map_or(1, |r| r.1.min(1))),
             None => rule
                 .filter(|(l, _)| match self.kind {
+                    // the mode starts with the deadly mods hidden, or with good and top mods wanted
+                    Kind::Waystones if self.pro => *l == 1,
+                    Kind::Tablets if self.pro => *l >= 3,
                     Kind::Waystones => self.level() >= *l,
                     Kind::Tablets => self.level() <= *l,
                 })
@@ -424,16 +583,26 @@ impl Choice {
         }
     }
 
-    /// Is anything changed below "Anpassen"?
+    /// Is anything changed from what the mode starts with?
     pub fn adjusted(&self) -> bool {
-        let prefix = self.key("");
-        self.switches.iter().chain(self.mods.keys()).any(|k| k.starts_with(&prefix))
+        let mut plain = self.clone();
+        plain.reset();
+        plain != *self
     }
 
     pub fn reset(&mut self) {
-        let prefix = self.key("");
-        self.switches.retain(|k| !k.starts_with(&prefix));
+        let (prefix, switches) = (self.key(""), self.switch_key(""));
+        self.switches.retain(|k| !k.starts_with(&switches));
         self.mods.retain(|k, _| !k.starts_with(&prefix));
+        if self.pro {
+            match self.kind {
+                Kind::Waystones => self.stone = ProStone::default(),
+                Kind::Tablets => {
+                    self.tablet.rolls.retain(|k, _| !k.starts_with(&prefix));
+                    (self.tablet.all, self.tablet.uses) = (false, 0);
+                }
+            }
+        }
     }
 
     /// Active mods, the most important first.
@@ -455,15 +624,21 @@ impl Choice {
     pub fn rarity(&self) -> Option<u8> {
         match self.waystone_level {
             0..=2 => None,
-            3 => Some(25),
+            3 | 4 => Some(25),
             _ => Some(40),
         }
     }
 
-    /// Conditions of a waystone besides the mods.
-    fn conditions(&self) -> Vec<String> {
+    /// Conditions of a waystone besides the mods. `short`: as few characters as possible.
+    fn conditions(&self, short: bool) -> Vec<String> {
+        let (tier, min, revives) = if self.pro {
+            (self.stone.tier, self.stone.min, self.stone.revives)
+        } else {
+            let min = Gives { rarity: self.rarity().unwrap_or(0) as u32, ..Default::default() };
+            (self.tier(), min, (self.waystone_level >= 5).then_some(0))
+        };
         let mut out = Vec::new();
-        match self.tier().min(MAX_TIER) {
+        match tier.min(MAX_TIER) {
             0 | 1 => {}
             MAX_TIER => out.push(format!("er {MAX_TIER}\\)")),
             15 => out.push("er 1[56]\\)".into()),
@@ -472,13 +647,18 @@ impl Choice {
             9 => out.push("er (9|1.)\\)".into()),
             t => out.push(format!("er ([{t}-9]|1.)\\)")),
         }
-        match self.rarity() {
-            Some(25) => out.push("item rarity:.*(2[5-9]|[3-9].|\\d..)%".into()),
-            Some(_) => out.push("item rarity:.*([4-9].|\\d..)%".into()),
-            None => {}
+        for (v, (name, _, piece)) in min.all().into_iter().zip(VALUES).filter(|(v, _)| *v > 0) {
+            let line = if short { piece.to_string() } else { format!("{}:", name.to_lowercase()) };
+            out.push(format!("{line}.*({})%", at_least(v, 999)));
         }
-        if self.waystone_level >= 5 {
-            out.push("available: 0".into());
+        match revives {
+            None => {}
+            Some(n @ (0 | 5..)) => out.push(format!("available: {}", n.min(5))),
+            Some(4) => out.push("available: [45]".into()),
+            Some(n) => out.push(format!("available: [{n}-5]")),
+        }
+        if self.pro && self.stone.corrupted == Some(true) {
+            out.push("corrupted".into());
         }
         out
     }
@@ -501,42 +681,145 @@ fn quoted(parts: &[String]) -> String {
 /// Err: with this choice nothing is left to look for.
 pub fn build(c: &Choice) -> Result<Built, String> {
     let mut mods = c.selected();
+    let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
     match c.kind {
         Kind::Waystones => {
-            let mut parts = c.conditions();
-            // the same room on every level: otherwise a strict one could drop a mod that a looser one hides
-            let most = LEVELS.map(|l| quoted(&Choice { waystone_level: l, ..c.clone() }.conditions()).len()).max().unwrap_or(0);
-            let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
-            let (list, n) = WAYSTONE.join(&ids, MAX_LEN - most - " \"!\"".len());
+            let plain = |_: &str, s: &str| s.to_string();
+            let not = if c.pro && c.stone.corrupted == Some(false) { "corrupted" } else { "" };
+            // levels: the same room on every one, or a strict one could drop a mod that a looser one hides
+            let used = |short| match c.pro {
+                true => quoted(&c.conditions(short)).len(),
+                false => LEVELS.map(|l| quoted(&Choice { waystone_level: l, ..c.clone() }.conditions(short)).len()).max().unwrap_or(0),
+            };
+            let attempt = |short| WAYSTONE.join(&ids, MAX_LEN.saturating_sub(used(short) + " \"!|\"".len() + not.len()), "|", &plain);
+            let long = Some(attempt(false)).filter(|(_, n)| *n == ids.len() && used(false) + not.len() + 4 <= MAX_LEN);
+            let short = long.is_none();
+            let (list, n) = long.unwrap_or_else(|| attempt(true));
             let dropped = mods.split_off(n);
-            if !list.is_empty() {
-                parts.push(format!("!{list}"));
+            let mut parts = c.conditions(short);
+            let hide: Vec<&str> = [not, &list].into_iter().filter(|s| !s.is_empty()).collect();
+            if !hide.is_empty() {
+                parts.push(format!("!{}", hide.join("|")));
             }
             if parts.is_empty() {
-                return Err("So wird nichts gefiltert: Wähle eine strengere Stufe oder blende unter „Anpassen“ mindestens einen Mod aus.".into());
+                return Err("So wird nichts gefiltert. Stell mindestens einen Wert ein oder blende einen Mod aus.".into());
             }
             Ok(Built { regex: quoted(&parts), mods, dropped })
         }
         Kind::Tablets => {
             let m = c.mechanic().ok_or("Für diese Mechanik gibt es noch keine Daten.")?;
             let mut parts = vec![BASE[m.base.as_str()].clone()];
-            if c.level() == 1 {
+            if c.pro && c.tablet.uses > 0 {
+                parts.push(format!("({}) uses", at_least(c.tablet.uses.min(USES), 2 * USES)));
+            }
+            if !c.pro && c.level() == 1 {
                 return Ok(Built { regex: quoted(&parts), mods: Vec::new(), dropped: Vec::new() });
             }
             let rarity = TABLET.0[0].get(&m.rarity).cloned().unwrap_or_default();
-            let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
-            let (list, n) = TABLET.join(&ids, MAX_LEN - quoted(&[parts[0].clone(), rarity.clone()]).len() - " \"\"".len());
+            let show = |id: &str, s: &str| match c.tablet.rolls.get(&c.key(id)).filter(|_| c.pro) {
+                Some(min) => mods.iter().find(|m| m.id == id).map_or(s.to_string(), |m| rolled(m, s, *min)),
+                None => s.to_string(),
+            };
+            let between = if c.pro && c.tablet.all { "\" \"" } else { "|" };
+            let used = if c.pro { quoted(&parts).len() } else { quoted(&[parts[0].clone(), rarity.clone()]).len() };
+            let (list, n) = TABLET.join(&ids, MAX_LEN - used - " \"\"".len(), between, &show);
             let dropped = mods.split_off(n);
-            if list.is_empty() {
-                return Err("Kein Mod mehr übrig, nach dem gesucht werden kann: Wähle eine lockerere Stufe oder hake unter „Anpassen“ einen Mod an.".into());
+            if !list.is_empty() {
+                parts.push(list);
+            } else if !c.pro {
+                return Err("Kein Mod mehr übrig, nach dem gesucht werden kann: Wähle eine lockerere Stufe oder hake unter „Einzelne Mods“ einen an.".into());
             }
-            parts.push(list);
-            if c.level() == 5 {
+            if !c.pro && c.level() == 5 {
                 parts.push(rarity);
             }
             Ok(Built { regex: quoted(&parts), mods, dropped })
         }
     }
+}
+
+/// How many of 100 random waystones with 6 mods (and a high enough tier) the choice leaves over.
+/// All mods are equally common, three are prefixes and three suffixes.
+pub fn share(c: &Choice) -> f64 {
+    let (min, revives) = if c.pro { (c.stone.min, c.stone.revives) } else { (Gives { rarity: c.rarity().unwrap_or(0) as u32, ..Default::default() }, None) };
+    if revives.is_some_and(|r| r > 0) {
+        return 0.0;
+    }
+    let min = min.all();
+    // what every allowed set of three gives, and how many sets there are
+    let sets = |prefix: bool| {
+        let all: Vec<&Mod> = DATA.waystones.mods.iter().filter(|m| m.prefix == prefix).collect();
+        let n = all.len();
+        let allowed: Vec<[u32; 5]> = all.iter().filter(|m| !c.is_active(m)).map(|m| m.gives.all()).collect();
+        let mut out: Vec<[u32; 5]> = Vec::new();
+        for i in 0..allowed.len() {
+            for j in 0..i {
+                for k in 0..j {
+                    out.push(std::array::from_fn(|v| allowed[i][v] + allowed[j][v] + allowed[k][v]));
+                }
+            }
+        }
+        (out, (n * (n - 1) * (n - 2) / 6) as f64)
+    };
+    let ((pre, pre_all), (suf, suf_all)) = (sets(true), sets(false));
+    let hits: usize = pre.iter().map(|p| suf.iter().filter(|s| (0..5).all(|v| p[v] + s[v] >= min[v])).count()).sum();
+    100.0 * hits as f64 / (pre_all * suf_all)
+}
+
+// ------------------------------------------------------------------ build
+
+/// A switch that fits the player's build.
+pub struct Hint {
+    pub switch: &'static str,
+    pub why: String,
+}
+
+/// What the character (from a Path of Building code) is sensitive to. Cooldowns, standing still and low
+/// damage cannot be told from it.
+pub fn hints(b: &crate::builds::Build) -> Vec<Hint> {
+    let stat = |k: &str| b.stat(k).unwrap_or(0.0);
+    let mut out = Vec::new();
+    let mut add = |switch, why| out.push(Hint { switch, why });
+    let elements = [("Feuer", "FireResist"), ("Kälte", "ColdResist"), ("Blitz", "LightningResist")];
+    if b.stat("FireResist").is_some() {
+        // the part above the cap is what a curse or a mod can take away unnoticed
+        let (name, spare) = elements.map(|(n, k)| (n, stat(&format!("{k}OverCap")))).into_iter().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        if let Some((n, k)) = elements.into_iter().find(|(_, k)| stat(k) < 75.0) {
+            add("low-res", format!("{n}-Resistenz nur {:.0} %", stat(k)));
+        } else if spare < 15.0 {
+            add("low-res", format!("nur {spare:.0} % Puffer bei {name}"));
+        }
+    }
+    // Chaos Inoculation: one life, no chaos damage
+    let immune = b.stat("Life").is_some_and(|l| l <= 1.0);
+    if let Some(r) = b.stat("ChaosResist").filter(|r| *r < 40.0 && !immune) {
+        add("low-chaos", format!("{r:.0} % Chaos-Resistenz"));
+    }
+    if stat("EnergyShield") > stat("Life") {
+        add("energy-shield", "mehr Energy Shield als Leben".into());
+    }
+    if stat("CritChance") >= 25.0 {
+        add("crit", format!("{:.0} % Crit-Chance", stat("CritChance")));
+    }
+    if let Some(h) = b.stat("HitChance").filter(|h| *h > 0.0 && *h < 90.0) {
+        add("attacks", format!("nur {h:.0} % Trefferchance"));
+    }
+    let total = stat("CombinedDPS").max(stat("TotalDPS"));
+    if total > 0.0 && stat("IgniteDPS") + stat("PoisonDPS") > total * 0.25 {
+        add("ailments", "viel Schaden durch Ignite oder Poison".into());
+    }
+    let gems = &DATA.gems;
+    if let Some(main) = b.main_skill() {
+        if gems.elemental.iter().any(|g| g == main) {
+            add("elemental", format!("vermutlich, wegen {main}"));
+        } else if gems.physical.iter().any(|g| g == main) {
+            add("physical", format!("vermutlich, wegen {main}"));
+        }
+    }
+    let curse = b.skills.iter().flat_map(|s| &s.gems).find(|g| gems.curses.contains(&g.name));
+    if let Some(g) = curse {
+        add("curses", format!("du benutzt {}", g.name));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -716,13 +999,13 @@ mod tests {
         let n = DATA.waystones.switches.len();
         for bits in 0..1usize << n {
             let mut c = waystone(1);
-            c.switches = DATA.waystones.switches.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, s)| c.key(&s.id)).collect();
+            c.switches = DATA.waystones.switches.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, s)| c.switch_key(&s.id)).collect();
             check(&c);
         }
         for (name, m) in &DATA.tablets.mechanics {
             for bits in 0..1usize << m.switches.len() {
                 let mut c = tablet(name, 1);
-                c.switches = m.switches.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, s)| c.key(&s.id)).collect();
+                c.switches = m.switches.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, s)| c.switch_key(&s.id)).collect();
                 check(&c);
             }
         }
@@ -741,7 +1024,7 @@ mod tests {
         let mechanics: Vec<&String> = DATA.tablets.mechanics.keys().collect();
         let mut c = if rng.below(2) == 0 { waystone(1) } else { tablet(rng.pick(&mechanics), 1) };
         c.min_tier = [None, Some(1 + rng.below(16) as u8)][rng.below(2)];
-        c.switches = c.switches().iter().filter(|_| rng.below(4) == 0).map(|s| c.key(&s.id)).collect();
+        c.switches = c.switches().iter().filter(|_| rng.below(4) == 0).map(|s| c.switch_key(&s.id)).collect();
         let some = 1 + rng.below(12);
         c.mods = c.possible().filter_map(|m| (rng.below(some) == 0).then(|| (c.key(&m.id), rng.below(2) == 0))).collect();
         c
@@ -836,7 +1119,7 @@ mod tests {
                     for rarity in [0, 5, 24, 25, 39, 40, 99, 100, 115, 250] {
                         for revives in 0..=5 {
                             let t = format!("Waystone (Tier {tier})\nRevives Available: {revives}\nItem Rarity: +{rarity}%\nMonster Rarity: +99%");
-                            let want = tier >= min as u32 && (level < 3 || rarity >= if level == 3 { 25 } else { 40 }) && (level < 5 || revives == 0);
+                            let want = tier >= min as u32 && (level < 3 || rarity >= if level < 5 { 25 } else { 40 }) && (level < 5 || revives == 0);
                             assert_eq!(s.finds(&t), want, "{} {t}", b.regex);
                         }
                     }
@@ -851,7 +1134,7 @@ mod tests {
         let finds = |c: &Choice, t: &str| Search::new(&build(c).unwrap().regex).finds(t);
         assert!((1..=5).all(|l| finds(&waystone(l), stone)));
         let mut c = waystone(3);
-        c.switches.insert(c.key("cooldowns"));
+        c.switches.insert(c.switch_key("cooldowns"));
         assert!(!finds(&c, stone));
         assert!(!finds(&waystone(1), &stone.replace("22% more Monster Life", "-7% maximum Player Resistances")));
         let tab = "Transcendental Apex\nAbyss Tablet\nRarity: Rare\nAdds Abysses to a Map\n9 uses remaining\n3 additional Rare Monsters are spawned from Abysses in Map\n29% increased Gold found in Map";
@@ -861,7 +1144,7 @@ mod tests {
 
     #[test]
     fn ticks_by_hand() {
-        let mut c = waystone(3);
+        let mut c = waystone(4);
         let m = |id: &str| DATA.waystones.mods.iter().find(|m| m.id == id).unwrap();
         c.toggle(m("penetrating"));
         assert!(!c.is_active(m("penetrating")) && c.adjusted());
@@ -876,13 +1159,176 @@ mod tests {
         assert!(!c.adjusted() && c.mods.len() == 1);
     }
 
+    #[test]
+    fn at_least_matches_exactly() {
+        for max in [12, 40, 99, 150, 999] {
+            for min in 1..=max.min(260) {
+                let r = Regex::new(&format!("^x: .*({})%", at_least(min, max))).unwrap();
+                for v in 0..=max {
+                    assert_eq!(r.is_match(&format!("x: +{v}%")), v >= min, "{} for {v}", r.as_str());
+                }
+            }
+        }
+        assert_eq!([at_least(25, 999), at_least(40, 999), at_least(28, 35)], ["2[5-9]|[3-9].|\\d..", "[4-9].|\\d..", "2[89]|[3-9]."]);
+    }
+
+    /// Every roll of every tablet mod against every minimum.
+    #[test]
+    fn rolls_of_tablets() {
+        for m in &DATA.tablets.mods {
+            let Some((lo, hi)) = m.roll() else { continue };
+            for size in &TABLET.0 {
+                let Some(s) = size.get(&m.id) else { continue };
+                for min in lo..=hi {
+                    let search = Search::new(&format!("\"{}\"", rolled(m, s, min)));
+                    let line = m.text.iter().find(|l| l.contains('(')).unwrap();
+                    let range = Regex::new(r"\(\d+-\d+\)").unwrap();
+                    for v in lo..=hi {
+                        let t = range.replace(line, v.to_string());
+                        assert_eq!(search.finds(&t), v >= min, "{min}: {} in {t}", rolled(m, s, min));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pro_waystones() {
+        let mut rng = Rng(5);
+        for round in 0..400 {
+            let mut c = Choice { pro: true, ..Default::default() };
+            c.stone.tier = 1 + rng.below(16) as u8;
+            for (i, (_, max, _)) in VALUES.iter().enumerate() {
+                if rng.below(2) == 0 || round < 20 {
+                    c.stone.min.set(i, rng.below(*max as usize + 1) as u32);
+                }
+            }
+            c.stone.revives = [None, Some(rng.below(6) as u8)][rng.below(2)];
+            c.stone.corrupted = [None, Some(true), Some(false)][rng.below(3)];
+            let many = 1 + rng.below(6);
+            c.mods = c.possible().filter_map(|m| (rng.below(many) == 0).then(|| (c.key(&m.id), rng.below(3) > 0))).collect();
+            let Ok(b) = build(&c) else { continue };
+            assert!(b.regex.len() <= MAX_LEN, "{}", b.regex);
+            assert_eq!(b.mods.len() + b.dropped.len(), c.selected().len());
+            let search = Search::new(&b.regex);
+            for _ in 0..60 {
+                let all = &DATA.waystones.mods;
+                let mods: BTreeSet<usize> = (0..rng.below(7)).map(|_| rng.below(all.len())).collect();
+                let tier = 1 + rng.below(16) as u8;
+                let revives = rng.below(6) as u8;
+                let corrupted = rng.below(2) == 0;
+                // near the limits most mistakes would show
+                let v: [u32; 5] = std::array::from_fn(|i| (c.stone.min.all()[i] + rng.below(12) as u32).saturating_sub(4 * rng.below(2) as u32));
+                let mut t = format!("Waystone (Tier {tier})\nRarity: Rare\nRevives Available: {revives}\n");
+                VALUES.iter().zip(v).filter(|(_, v)| *v > 0).for_each(|((n, ..), v)| t += &format!("{n}: +{v}%\n"));
+                mods.iter().for_each(|i| t += &format!("{}\n", text(&all[*i], false)));
+                if corrupted {
+                    t += "Corrupted";
+                }
+                let want = tier >= c.stone.tier
+                    && v.iter().zip(c.stone.min.all()).all(|(v, min)| *v >= min)
+                    && c.stone.revives.map_or(true, |r| if r == 0 { revives == 0 } else { revives >= r })
+                    && c.stone.corrupted.map_or(true, |x| x == corrupted)
+                    && !mods.iter().any(|i| b.mods.iter().any(|m| m.id == all[*i].id));
+                assert_eq!(search.finds(&t), want, "{}\n{t}", b.regex);
+            }
+        }
+    }
+
+    #[test]
+    fn pro_tablets() {
+        let mut rng = Rng(11);
+        for _ in 0..300 {
+            let mut c = Choice { pro: true, ..tablet("abyss", 3) };
+            c.tablet.all = rng.below(2) == 0;
+            c.tablet.uses = [0, 1 + rng.below(10) as u32][rng.below(2)];
+            let many = 1 + rng.below(9);
+            c.mods = c.possible().map(|m| (c.key(&m.id), rng.below(many) == 0)).collect();
+            let rolls = c.possible().filter_map(|m| m.roll().map(|(lo, hi)| (c.key(&m.id), lo + rng.below((hi - lo + 1) as usize) as u32))).collect();
+            c.tablet.rolls = rolls;
+            let b = build(&c).unwrap();
+            assert!(b.regex.len() <= MAX_LEN, "{}", b.regex);
+            let search = Search::new(&b.regex);
+            let pool: Vec<&Mod> = c.possible().collect();
+            for _ in 0..60 {
+                let mut mods: Vec<(&Mod, Option<u32>)> = Vec::new();
+                for _ in 0..rng.below(5) {
+                    let m = *rng.pick(&pool);
+                    if !mods.iter().any(|x| x.0.id == m.id) {
+                        mods.push((m, m.roll().map(|(lo, hi)| lo + rng.below((hi - lo + 1) as usize) as u32)));
+                    }
+                }
+                let uses = 1 + rng.below(20) as u32;
+                let mut t = format!("Abyss Tablet\nRarity: Rare\nAdds Abysses to a Map\n{uses} uses remaining\n");
+                let range = Regex::new(r"\(\d+-\d+\)").unwrap();
+                mods.iter().for_each(|(m, v)| t += &format!("{}\n", range.replace(&m.text[0], v.unwrap_or(0).to_string())));
+                let fits = |m: &&Mod| mods.iter().any(|(x, v)| x.id == m.id && c.tablet.rolls.get(&c.key(&m.id)).map_or(true, |min| v.unwrap() >= *min));
+                let want = uses >= c.tablet.uses && (b.mods.is_empty() || if c.tablet.all { b.mods.iter().all(fits) } else { b.mods.iter().any(fits) });
+                assert_eq!(search.finds(&t), want, "{}\n{t}", b.regex);
+            }
+        }
+    }
+
+    #[test]
+    fn share_of_random_waystones() {
+        // 2 of 18 suffixes hidden: 16*15*14 / (18*17*16)
+        let deadly = share(&waystone(1));
+        assert!((deadly - 100.0 * 3360.0 / 4896.0).abs() < 0.01, "{deadly}");
+        assert!(LEVELS.map(|l| share(&waystone(l))).collect::<Vec<_>>().windows(2).all(|w| w[0] >= w[1]));
+        let mut c = Choice { pro: true, ..waystone(1) };
+        assert!((share(&c) - deadly).abs() < 0.01);
+        // nothing gives more than 130 with six mods
+        c.stone.min.drop = 131;
+        assert_eq!(share(&c), 0.0);
+    }
+
+    #[test]
+    fn modes_do_not_mix() {
+        let mut c = waystone(3);
+        c.pro = true;
+        assert!(!c.adjusted());
+        let m = &DATA.waystones.mods[5];
+        c.toggle(m);
+        c.stone.min.drop = 80;
+        assert!(c.adjusted() && c.is_active(m));
+        c.pro = false;
+        assert!(!c.adjusted() && !c.is_active(m));
+        // the build counts in both
+        c.switches.insert(c.switch_key("crit"));
+        let crit = |c: &Choice| build(c).unwrap().mods.iter().any(|m| m.id == "obstruction");
+        assert!(crit(&c));
+        c.pro = true;
+        assert!(crit(&c));
+        c.reset();
+        assert_eq!(c, Choice { pro: true, ..waystone(3) });
+    }
+
+    #[test]
+    fn hints_from_a_build() {
+        let xml = |stats: &[(&str, f64)], gem: &str| {
+            let stats: String = stats.iter().map(|(k, v)| format!("<PlayerStat stat=\"{k}\" value=\"{v}\"/>")).collect();
+            format!("<PathOfBuilding2><Build className=\"Duelist\" level=\"90\" mainSocketGroup=\"1\">{stats}</Build><Skills activeSkillSet=\"1\"><SkillSet id=\"1\"><Skill enabled=\"true\"><Gem nameSpec=\"{gem}\" level=\"20\" enabled=\"true\"/></Skill></SkillSet></Skills></PathOfBuilding2>")
+        };
+        let found = |stats: &[(&str, f64)], gem: &str| hints(&crate::builds::parse(&xml(stats, gem)).unwrap()).iter().map(|h| h.switch).collect::<Vec<_>>();
+        let res = |cold: f64| [("FireResist", 75.0), ("FireResistOverCap", 30.0), ("ColdResist", 75.0), ("ColdResistOverCap", cold), ("LightningResist", 75.0), ("LightningResistOverCap", 30.0), ("Life", 2500.0), ("ChaosResist", 60.0), ("CritChance", 5.0), ("HitChance", 99.0)];
+        assert_eq!(found(&res(11.0), "Eviscerate"), ["low-res", "physical"]);
+        assert_eq!(found(&res(20.0), "Despair"), ["curses"]);
+        let chaos_immune = [("Life", 1.0), ("EnergyShield", 9000.0), ("ChaosResist", 0.0), ("CritChance", 60.0), ("TotalDPS", 100.0), ("IgniteDPS", 50.0), ("HitChance", 80.0)];
+        assert_eq!(found(&chaos_immune, "Arc"), ["energy-shield", "crit", "attacks", "ailments", "elemental"]);
+        let ids: Vec<&str> = DATA.waystones.switches.iter().map(|s| s.id.as_str()).collect();
+        for id in ["low-res", "low-chaos", "energy-shield", "crit", "attacks", "ailments", "elemental", "physical", "curses"] {
+            assert!(ids.contains(&id), "{id}");
+        }
+    }
+
     /// However much is ticked: what had to be left out is reported.
     #[test]
     fn reports_what_did_not_fit() {
         let c = Choice::default();
         let ids: Vec<&str> = DATA.waystones.mods.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(WAYSTONE.join(&ids, MAX_LEN).1, ids.len());
-        let (list, n) = WAYSTONE.join(&ids, 50);
+        let join = |room| WAYSTONE.join(&ids, room, "|", &|_, s| s.to_string());
+        assert_eq!(join(MAX_LEN).1, ids.len());
+        let (list, n) = join(50);
         assert!(list.len() <= 50 && n > 3 && n < ids.len() && list.split('|').count() == n);
         assert!(build(&c).unwrap().dropped.is_empty());
     }
@@ -893,7 +1339,7 @@ mod tests {
     fn show_regex() {
         for c in LEVELS.map(waystone).chain(LEVELS.map(|l| tablet("abyss", l))) {
             let b = build(&c).unwrap();
-            println!("{:?} {} ({:3}) {}", c.kind, c.level(), b.regex.len(), b.regex);
+            println!("{:?} {} ({:3}, {:.1} of 100) {}", c.kind, c.level(), b.regex.len(), share(&c), b.regex);
         }
     }
 
@@ -919,6 +1365,13 @@ mod tests {
                 match DATA.mods(kind).iter().find(|m| m.text.iter().any(|t| shape(t) == shape(l))) {
                     Some(m) => mods.push(m),
                     None => drop(unknown.insert(l.clone())),
+                }
+            }
+            if kind == Kind::Waystones && !mods.is_empty() {
+                for (v, (name, ..)) in VALUES.iter().enumerate() {
+                    // mods with two lines are found twice
+                    let ids: BTreeMap<&str, u32> = mods.iter().map(|m| (m.id.as_str(), m.gives.all()[v])).collect();
+                    assert_eq!(number(&i.text, &format!("{name}:")).unwrap_or(0), ids.values().sum::<u32>(), "{name}\n{}", i.text);
                 }
             }
             for l in LEVELS {
