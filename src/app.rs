@@ -18,6 +18,7 @@ use std::cell::RefCell;
 mod build_page;
 mod expedition_page;
 mod maps_page;
+mod regex_page;
 mod runes_page;
 mod splash;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -47,6 +48,7 @@ enum Page {
     Ritual,
     Runes,
     Essences,
+    Regex,
     Expedition,
     Reveal,
     Instill,
@@ -62,7 +64,7 @@ const NAV_MAX: f32 = 340.0;
 
 const NAV: &[(&str, &[Page])] = &[
     ("", &[Page::Overview]),
-    ("HANDEL", &[Page::Price, Page::Economy, Page::Essences]),
+    ("HANDEL", &[Page::Price, Page::Economy, Page::Essences, Page::Regex]),
     ("EXPEDITION", &[Page::Runes, Page::Expedition]),
     ("RITUAL", &[Page::Ritual]),
     ("ABYSS", &[Page::Reveal]),
@@ -83,6 +85,7 @@ impl Page {
             Page::Reveal => View::Reveal.title(),
             Page::Instill => View::Instill.title(),
             Page::Essences => View::Essences.title(),
+            Page::Regex => "Regex-Ersteller",
             Page::Builds => "Build-Vergleich",
             Page::Maps => "Map-Tracker",
             Page::Settings => "Einstellungen",
@@ -101,7 +104,7 @@ impl Page {
             Page::Instill => "Concentrated Liquid Isolation",
             Page::Essences => "Chaos Orb",
             Page::Builds => "Uncut Skill Gem (Level 20)",
-            Page::Overview | Page::Maps | Page::Settings => return None,
+            Page::Overview | Page::Regex | Page::Maps | Page::Settings => return None,
         })
     }
 }
@@ -222,6 +225,7 @@ pub struct App {
     maps: crate::maptracker::Tracker,
     /// days shown by the map tracker
     map_range: i64,
+    regex_page: regex_page::RegexPage,
     search_instill: String,
     instill_by_emotion: bool,
     instill_pick: [Option<u8>; 3],
@@ -337,6 +341,7 @@ impl App {
             builds: Default::default(),
             maps: Default::default(),
             map_range: 30,
+            regex_page: Default::default(),
             search_instill: String::new(),
             instill_by_emotion: false,
             instill_pick: [None; 3],
@@ -750,6 +755,7 @@ impl App {
                     }
                     Page::Builds => self.page_builds(ui),
                     Page::Maps => self.page_maps(ui),
+                    Page::Regex => self.page_regex(ui),
                     Page::Settings => self.page_settings(ui),
                 });
             });
@@ -1044,6 +1050,7 @@ impl App {
         match url {
             Some(url) if self.icons.get(ui.ctx(), &url).is_some() => self.icons.paint(ui, &url, rect),
             _ if page == Page::Maps => clock_icon(ui.painter(), rect, color),
+            _ if page == Page::Regex => lens_icon(ui.painter(), rect, color),
             _ if page == Page::Settings => {
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "⚙", egui::FontId::proportional(17.0), color);
             }
@@ -2881,6 +2888,14 @@ fn clock_icon(p: &egui::Painter, rect: egui::Rect, color: Color32) {
     p.line_segment([c, c + egui::vec2(0.0, -r * 0.7)], st);
     p.line_segment([c, c + egui::vec2(r * 0.5, r * 0.15)], st);
     p.line_segment([c + egui::vec2(-r * 0.35, -r - 2.5), c + egui::vec2(r * 0.35, -r - 2.5)], st);
+}
+
+/// A small magnifying glass (regex builder).
+fn lens_icon(p: &egui::Painter, rect: egui::Rect, color: Color32) {
+    let c = rect.center() - egui::vec2(1.5, 1.5);
+    let r = rect.width() * 0.27;
+    p.circle_stroke(c, r, Stroke::new(1.6_f32, color));
+    p.line_segment([c + egui::vec2(r * 0.75, r * 0.75), c + egui::vec2(r * 1.9, r * 1.9)], Stroke::new(2.2_f32, color));
 }
 
 /// Group heading in the menu: spaced gold capitals.

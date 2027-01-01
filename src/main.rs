@@ -17,6 +17,7 @@ mod logger;
 mod maptracker;
 mod ocr;
 mod ratelimit;
+mod regex;
 mod ritual;
 mod runes;
 mod settings;
