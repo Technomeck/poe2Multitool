@@ -48,8 +48,17 @@ pub struct Source {
 pub struct Waystones {
     pub mods: Vec<Mod>,
     pub switches: Vec<Switch>,
+    worst: Worst,
     names: Names,
     other: Vec<String>,
+}
+
+/// Waystones hardly anybody wants to run, to sort out a full stash tab once.
+#[derive(Deserialize)]
+struct Worst {
+    mods: Vec<String>,
+    #[serde(flatten)]
+    reason: Reason,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +71,8 @@ pub struct Tablets {
 
 #[derive(Deserialize)]
 pub struct Mechanic {
+    /// "Abyss"
+    pub label: String,
     /// "Abyss Tablet"
     base: String,
     /// the Item Rarity mod (level 5)
@@ -295,7 +306,16 @@ impl Snippets {
     /// "a|b|c" of as many mods (from the start) as fit into `room`, and how many that are.
     /// `show` makes the piece of the regex out of a mod's snippet.
     fn join(&self, ids: &[&str], room: usize, between: &str, show: &dyn Fn(&str, &str) -> String) -> (String, usize) {
-        let all = |size: &HashMap<String, String>, n: usize| ids[..n].iter().filter_map(|i| Some(show(i, size.get(*i)?))).collect::<Vec<_>>().join(between);
+        let all = |size: &HashMap<String, String>, n: usize| {
+            let mut list: Vec<String> = Vec::new();
+            for s in ids[..n].iter().filter_map(|i| Some(show(i, size.get(*i)?))) {
+                // twins have the same snippet
+                if !list.contains(&s) {
+                    list.push(s);
+                }
+            }
+            list.join(between)
+        };
         for size in &self.0 {
             let s = all(size, ids.len());
             if s.len() <= room {
@@ -319,16 +339,16 @@ static TABLET: LazyLock<Snippets> = LazyLock::new(|| {
     Snippets::new(&Haystack::new(&t.mods, &t.other, &t.names), &items)
 });
 
-/// Finds the tablets of a mechanic by their base: "abyss t" (in "Abyss Tablet", but not in "Abysses").
-static BASE: LazyLock<HashMap<&'static str, String>> = LazyLock::new(|| {
-    let t = &DATA.tablets;
-    let snippet = |m: &'static Mechanic| {
-        let other: Vec<String> = t.other.iter().filter(|o| **o != m.base).cloned().collect();
-        let hay = Haystack::new(&t.mods, &other, &t.names);
-        (m.base.as_str(), hay.snippet(std::slice::from_ref(&m.base), "", 6, true).unwrap_or_else(|| m.base.to_lowercase()))
-    };
-    t.mechanics.values().map(snippet).collect()
-});
+impl Mechanic {
+    /// Finds the tablets by their base: "abyss ta" is in "Abyss Tablet", but not in "Abysses".
+    fn base_snippet(&self) -> String {
+        match self.base.split_once(' ') {
+            Some((kind, _)) => format!("{} ta", kind.to_lowercase()),
+            // every type
+            None => self.base.to_lowercase(),
+        }
+    }
+}
 
 // ------------------------------------------------------------------ numbers
 
@@ -520,7 +540,8 @@ impl Choice {
     /// Rating of a tablet mod, including what the switches add.
     pub fn rating(&self, id: &str) -> Option<Rating> {
         let rated = self.mechanic().and_then(|m| m.ratings.get(id)).map(|r| r.rating);
-        rated.or_else(|| self.switched().find_map(|s| s.adds.get(id).copied()))
+        // the better one counts
+        rated.into_iter().chain(self.switched().filter_map(|s| s.adds.get(id).copied())).min()
     }
 
     /// Why a tablet mod is rated like this.
@@ -708,7 +729,7 @@ pub fn build(c: &Choice) -> Result<Built, String> {
         }
         Kind::Tablets => {
             let m = c.mechanic().ok_or("Für diese Mechanik gibt es noch keine Daten.")?;
-            let mut parts = vec![BASE[m.base.as_str()].clone()];
+            let mut parts = vec![m.base_snippet()];
             if c.pro && c.tablet.uses > 0 {
                 parts.push(format!("({}) uses", at_least(c.tablet.uses.min(USES), 2 * USES)));
             }
@@ -735,6 +756,32 @@ pub fn build(c: &Choice) -> Result<Built, String> {
             Ok(Built { regex: quoted(&parts), mods, dropped })
         }
     }
+}
+
+/// The waystones hardly anybody wants: which mods, why, and two regexes.
+pub struct Sort {
+    pub mods: Vec<&'static Mod>,
+    pub reason: &'static Reason,
+    /// lights up only the bad ones, to take them out
+    pub show: String,
+    /// lights up everything else
+    pub hide: String,
+    /// how many of 100 random waystones with 6 mods are bad
+    pub share: f64,
+}
+
+pub fn worst() -> &'static Sort {
+    static SORT: LazyLock<Sort> = LazyLock::new(|| {
+        let w = &DATA.waystones;
+        let ids: Vec<&str> = w.worst.mods.iter().map(String::as_str).collect();
+        let (list, n) = WAYSTONE.join(&ids, MAX_LEN - 3, "|", &|_, s| s.to_string());
+        assert_eq!(n, ids.len());
+        let mods: Vec<&Mod> = w.mods.iter().filter(|m| ids.contains(&m.id.as_str())).collect();
+        let mut c = Choice { pro: true, ..Default::default() };
+        c.mods = w.mods.iter().map(|m| (c.key(&m.id), ids.contains(&m.id.as_str()))).collect();
+        Sort { share: 100.0 - share(&c), mods, reason: &w.worst.reason, show: format!("\"{list}\""), hide: format!("\"!{list}\"") }
+    });
+    &SORT
 }
 
 /// How many of 100 random waystones with 6 mods (and a high enough tier) the choice leaves over.
@@ -871,10 +918,29 @@ mod tests {
         m.text.iter().map(|l| shown(l, high)).collect::<Vec<_>>().join("\n")
     }
 
+    #[test]
+    fn bases_are_unique() {
+        for m in DATA.tablets.mechanics.values().filter(|m| m.base.contains(' ')) {
+            let s = m.base_snippet();
+            for o in DATA.tablets.other.iter().chain(DATA.tablets.mods.iter().flat_map(|m| m.text.iter().chain([&m.name]))) {
+                assert_eq!(has(o, &s), *o == m.base, "'{s}' in {o}");
+            }
+        }
+    }
+
     /// Is the snippet in one of the lines? (without the slow regex)
     fn has(text: &str, snippet: &str) -> bool {
         text.to_lowercase().lines().any(|l| snippet.strip_prefix('^').map_or(l.contains(snippet), |s| l.starts_with(s)))
     }
+
+    /// Every mod with the ones that do the same.
+    static TWINS: LazyLock<HashMap<&'static str, Vec<&'static str>>> = LazyLock::new(|| {
+        let same = |mods: &'static [Mod]| {
+            let of = |m: &'static Mod| (m.id.as_str(), mods.iter().filter(|x| x.id == m.id || twins(&x.text[0], &m.text[0])).map(|x| x.id.as_str()).collect());
+            mods.iter().map(of).collect::<Vec<_>>()
+        };
+        same(&DATA.waystones.mods).into_iter().chain(same(&DATA.tablets.mods)).collect()
+    });
 
     /// Which mods are found by which snippet of any size.
     static FOUND: LazyLock<HashMap<String, BTreeSet<&'static str>>> = LazyLock::new(|| {
@@ -919,6 +985,7 @@ mod tests {
             let c = tablet(name, 3);
             for (id, r) in &mechanic.ratings {
                 check(id, &r.reason);
+                assert!(r.rating != Rating::Top || r.reason.sources.len() >= 2, "{name}: top needs two sources: {id}");
                 assert!(c.possible().any(|m| m.id == *id && !m.de.is_empty()), "{name}: {id}");
             }
             mechanic.switches.iter().for_each(|s| check(&s.id, &s.reason));
@@ -972,11 +1039,13 @@ mod tests {
                 Kind::Tablets => parts.get(1).copied(),
             };
             let list: Vec<&str> = list.map_or(Vec::new(), |l| l.split('|').collect());
-            assert_eq!(list.len(), b.mods.len());
+            assert!(list.len() <= b.mods.len());
             // snippet by snippet: finds the mod, and nothing else that can be on these items
             let possible: BTreeSet<&str> = c.possible().map(|m| m.id.as_str()).collect();
             let found: BTreeSet<&str> = list.iter().flat_map(|s| &FOUND[*s]).filter(|i| possible.contains(*i)).copied().collect();
-            assert_eq!(found, b.mods.iter().map(|m| m.id.as_str()).collect(), "{}", b.regex);
+            let wanted: BTreeSet<&str> = b.mods.iter().map(|m| m.id.as_str()).collect();
+            assert!(wanted.is_subset(&found), "{}", b.regex);
+            assert!(found.iter().all(|i| wanted.iter().any(|w| TWINS[w].contains(i))), "{found:?} {}", b.regex);
             assert!(b.mods.iter().chain(&b.dropped).all(|m| c.is_active(m)));
             let ids: Vec<&str> = b.mods.iter().map(|m| m.id.as_str()).collect();
             if let Some((strict, s)) = &stricter {
@@ -1073,7 +1142,7 @@ mod tests {
 
     /// What the levels promise, worked out from the item instead of with the regex.
     fn expected(c: &Choice, b: &Built, mods: &[&Mod], text: &str) -> bool {
-        let has = |m: &&Mod| mods.iter().any(|x| x.id == m.id);
+        let has = |m: &&Mod| mods.iter().any(|x| TWINS[m.id.as_str()].contains(&x.id.as_str()));
         match c.kind {
             Kind::Waystones => {
                 number(text, "Waystone (Tier").unwrap() >= c.tier() as u32
@@ -1239,7 +1308,8 @@ mod tests {
     fn pro_tablets() {
         let mut rng = Rng(11);
         for _ in 0..300 {
-            let mut c = Choice { pro: true, ..tablet("abyss", 3) };
+            let mechanics: Vec<&String> = DATA.tablets.mechanics.keys().collect();
+            let mut c = Choice { pro: true, ..tablet(rng.pick(&mechanics), 3) };
             c.tablet.all = rng.below(2) == 0;
             c.tablet.uses = [0, 1 + rng.below(10) as u32][rng.below(2)];
             let many = 1 + rng.below(9);
@@ -1259,10 +1329,11 @@ mod tests {
                     }
                 }
                 let uses = 1 + rng.below(20) as u32;
-                let mut t = format!("Abyss Tablet\nRarity: Rare\nAdds Abysses to a Map\n{uses} uses remaining\n");
+                let mut t = format!("{}\nRarity: Rare\nAdds Vaal Beacons to a Map\n{uses} uses remaining\n", c.mechanic().unwrap().base);
                 let range = Regex::new(r"\(\d+-\d+\)").unwrap();
                 mods.iter().for_each(|(m, v)| t += &format!("{}\n", range.replace(&m.text[0], v.unwrap_or(0).to_string())));
-                let fits = |m: &&Mod| mods.iter().any(|(x, v)| x.id == m.id && c.tablet.rolls.get(&c.key(&m.id)).map_or(true, |min| v.unwrap() >= *min));
+                // a twin without a number of its own counts as 1
+                let fits = |m: &&Mod| mods.iter().any(|(x, v)| TWINS[m.id.as_str()].contains(&x.id.as_str()) && c.tablet.rolls.get(&c.key(&m.id)).map_or(true, |min| v.unwrap_or(1) >= *min));
                 let want = uses >= c.tablet.uses && (b.mods.is_empty() || if c.tablet.all { b.mods.iter().all(fits) } else { b.mods.iter().any(fits) });
                 assert_eq!(search.finds(&t), want, "{}\n{t}", b.regex);
             }
@@ -1280,6 +1351,33 @@ mod tests {
         // nothing gives more than 130 with six mods
         c.stone.min.drop = 131;
         assert_eq!(share(&c), 0.0);
+    }
+
+    #[test]
+    fn worst_waystones() {
+        let w = worst();
+        let (show, hide) = (Search::new(&w.show), Search::new(&w.hide));
+        for m in &DATA.waystones.mods {
+            let bad = w.mods.iter().any(|x| x.id == m.id);
+            let t = format!("Cursed Route\nWaystone (Tier 15)\nItem Rarity: +30%\n{}\nCorrupted", text(m, true));
+            assert_eq!((show.finds(&t), hide.finds(&t)), (bad, !bad), "{}", m.id);
+        }
+        // 15*14*13 of 18*17*16 sets of suffixes have none of the three
+        assert!((w.share - 100.0 * (1.0 - 2730.0 / 4896.0)).abs() < 0.01);
+        assert!(!w.reason.why.is_empty());
+    }
+
+    #[test]
+    fn every_tablet_type_finds_only_its_own() {
+        let bases: Vec<(&String, &Mechanic)> = DATA.tablets.mechanics.iter().collect();
+        for (name, m) in &bases {
+            let s = Search::new(&build(&tablet(name, 1)).unwrap().regex);
+            for (_, x) in bases.iter().filter(|(n, _)| *n != "allgemein") {
+                let t = format!("Void Abyss\n{}\nRarity: Rare\nMap contains an additional Abyss", x.base);
+                assert_eq!(s.finds(&t), *name == "allgemein" || x.base == m.base, "{name}: {t}");
+            }
+        }
+        assert_eq!(bases.len(), 9);
     }
 
     #[test]
@@ -1337,9 +1435,10 @@ mod tests {
     #[test]
     #[ignore]
     fn show_regex() {
-        for c in LEVELS.map(waystone).chain(LEVELS.map(|l| tablet("abyss", l))) {
+        let tablets = DATA.tablets.mechanics.keys().flat_map(|k| LEVELS.map(|l| tablet(k, l)));
+        for c in LEVELS.map(waystone).chain(tablets) {
             let b = build(&c).unwrap();
-            println!("{:?} {} ({:3}, {:.1} of 100) {}", c.kind, c.level(), b.regex.len(), share(&c), b.regex);
+            println!("{:?} {} {} ({:3}) {}", c.kind, if c.kind == Kind::Tablets { &c.mechanic } else { "" }, c.level(), b.regex.len(), b.regex);
         }
     }
 
@@ -1375,9 +1474,10 @@ mod tests {
                 }
             }
             for l in LEVELS {
-                let c = if kind == Kind::Waystones { waystone(l) } else { tablet("abyss", l) };
+                let own = if i.base == "Breach Tablet" { "breach" } else { "abyss" };
+                let c = if kind == Kind::Waystones { waystone(l) } else { tablet(own, l) };
                 let b = build(&c).unwrap();
-                let want = (kind == Kind::Waystones || i.base == "Abyss Tablet") && expected(&c, &b, &mods, &i.text);
+                let want = expected(&c, &b, &mods, &i.text);
                 assert_eq!(Search::new(&b.regex).finds(&i.text), want, "{}\n{}", b.regex, i.text);
                 *hits.entry(format!("{kind:?} {l}")).or_default() += want as usize;
             }

@@ -1,30 +1,22 @@
 //! "Regex-Ersteller": a search for the stash (waystones, tablets), simple by strictness or "Pro" value by value.
 
 use super::{page_header, App};
-use crate::regex::{build, hints, share, Built, Choice, Danger, Kind, Mod, Rating, Reason, Switch, DATA, LEVELS, MAX_LEN, MAX_TIER, USES, VALUES};
+use crate::regex::{build, worst, hints, share, Built, Choice, Danger, Kind, Mod, Rating, Reason, Switch, DATA, LEVELS, MAX_LEN, MAX_TIER, USES, VALUES};
 use crate::theme::{self, *};
 use crate::win;
 use eframe::egui::{self, Align, Color32, Layout, RichText, Sense};
 use std::time::{Duration, Instant};
 
-/// Mechanics in the order of the page; those without data yet are greyed out.
-const MECHANICS: [(&str, &str); 9] = [
-    ("abyss", "Abyss"),
-    ("breach", "Breach"),
-    ("ritual", "Ritual"),
-    ("delirium", "Delirium"),
-    ("expedition", "Expedition"),
-    ("temple", "Temple"),
-    ("irradiated", "Irradiated"),
-    ("overseer", "Overseer"),
-    ("allgemein", "Allgemein"),
-];
+/// Mechanics in the order of the page.
+const MECHANICS: [&str; 9] = ["abyss", "breach", "ritual", "delirium", "expedition", "temple", "irradiated", "overseer", "allgemein"];
 
 const LEVEL_NAMES: [&str; 5] = ["fast alles", "locker", "mittel", "streng", "nur das Beste"];
 
 #[derive(Default)]
 pub(super) struct RegexPage {
     copied: Option<Instant>,
+    /// the same for the buttons of `sort_out`
+    sorted: Option<Instant>,
     /// hits of 100 waystones, worked out for this choice
     share: Option<(Choice, f64)>,
 }
@@ -113,16 +105,17 @@ fn wanted(c: &Choice) -> String {
             s
         }
         Kind::Tablets => {
-            let name = MECHANICS.iter().find(|m| m.0 == c.mechanic).map_or("", |m| m.1);
+            // "Allgemein" stands for every type
+            let name = c.mechanic().filter(|_| c.mechanic != "allgemein").map_or(String::new(), |m| format!("{} ", m.label));
             if c.pro {
                 let uses = if c.tablet.uses > 0 { format!(" mit mindestens {} Uses", c.tablet.uses) } else { String::new() };
                 let mods = if c.tablet.all { "allen diesen Mods" } else { "mindestens einem dieser Mods" };
-                return format!("{name} Tablets{uses}{} {mods}", if uses.is_empty() { " mit" } else { " und" });
+                return format!("{name}Tablets{uses}{} {mods}", if uses.is_empty() { " mit" } else { " und" });
             }
             match c.level() {
-                1 => format!("Alle {name} Tablets"),
-                5 => format!("{name} Tablets mit Item Rarity und mindestens einem dieser Mods"),
-                _ => format!("{name} Tablets mit mindestens einem dieser Mods"),
+                1 => format!("Alle {name}Tablets"),
+                5 => format!("{name}Tablets mit Item Rarity und mindestens einem dieser Mods"),
+                _ => format!("{name}Tablets mit mindestens einem dieser Mods"),
             }
         }
     }
@@ -175,10 +168,13 @@ impl App {
         if c.kind == Kind::Tablets {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                for (id, name) in MECHANICS {
-                    let ready = DATA.tablets.mechanics.contains_key(id);
-                    let label = egui::Button::selectable(c.mechanic == id, name);
-                    if ui.add_enabled(ready, label).on_disabled_hover_text("Kommt als Nächstes").clicked() {
+                for id in MECHANICS {
+                    let Some(m) = DATA.tablets.mechanics.get(id) else { continue };
+                    let mut button = ui.selectable_label(c.mechanic == id, &m.label);
+                    if id == "allgemein" {
+                        button = button.on_hover_text("Tablets jeder Art, bewertet nur nach den Mods, die jedes Tablet haben kann");
+                    }
+                    if button.clicked() {
                         c.mechanic = id.into();
                     }
                 }
@@ -199,6 +195,8 @@ impl App {
         self.regex_result(ui, &c);
         ui.add_space(8.0);
         if c.kind == Kind::Waystones {
+            sort_out(ui, &mut self.regex_page.sorted);
+            ui.add_space(8.0);
             self.regex_build(ui, &mut c);
         }
         single_mods(ui, &mut c);
@@ -299,6 +297,32 @@ impl App {
             }
         });
     }
+}
+
+/// "Schlechteste aussortieren": two regexes to clean up a full stash tab once.
+fn sort_out(ui: &mut egui::Ui, copied: &mut Option<Instant>) {
+    let w = worst();
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Schlechteste aussortieren").color(pal().gold)).on_hover_ui(|ui| {
+                ui.set_max_width(420.0);
+                reason(ui, w.reason);
+            });
+            for (name, regex, hint) in [
+                ("📋 Nur die schlechtesten zeigen", &w.show, "Was leuchtet, kann raus: in einen anderen Tab, verkaufen oder beim Reforgen verbrauchen"),
+                ("📋 Schlechteste ausblenden", &w.hide, "Die schlechtesten werden dunkel, alles andere leuchtet"),
+            ] {
+                if ui.button(name).on_hover_text(format!("{hint}\n{regex}")).clicked() {
+                    ui.ctx().copy_text(regex.clone());
+                    *copied = Some(Instant::now());
+                }
+            }
+            copied_note(ui, *copied, "Kopiert");
+        });
+        let names: Vec<&str> = w.mods.iter().map(|m| m.de.as_str()).collect();
+        ui.label(theme::dim(format!("Waystones mit: {}. Das sind etwa {:.0} von 100 mit 6 Mods.", names.join(" · "), w.share)).small());
+    });
 }
 
 /// How strict the choice is, so that nobody ends up with an empty stash tab without knowing why.
@@ -456,6 +480,13 @@ fn switch(ui: &mut egui::Ui, c: &mut Choice, s: &Switch, why: &str) {
     });
 }
 
+fn copied_note(ui: &mut egui::Ui, at: Option<Instant>, text: &str) {
+    if at.is_some_and(|t| t.elapsed() < Duration::from_secs(6)) {
+        ui.label(RichText::new(text).color(GOOD));
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
+    }
+}
+
 fn show_result(ui: &mut egui::Ui, c: &Choice, b: &Built, copied: &mut Option<Instant>) {
     egui::Frame::new().fill(pal().bg).stroke(egui::Stroke::new(1.0_f32, pal().border_bright)).corner_radius(5).inner_margin(10).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -468,10 +499,7 @@ fn show_result(ui: &mut egui::Ui, c: &Choice, b: &Built, copied: &mut Option<Ins
             *copied = Some(Instant::now());
         }
         ui.label(theme::dim(format!("{} / {MAX_LEN} Zeichen", b.regex.len())));
-        if copied.is_some_and(|t| t.elapsed() < Duration::from_secs(6)) {
-            ui.label(RichText::new("Kopiert – im Spiel in der Truhe Ctrl+F, dann Ctrl+V").color(GOOD));
-            ui.ctx().request_repaint_after(Duration::from_secs(1));
-        }
+        copied_note(ui, *copied, "Kopiert – im Spiel in der Truhe Ctrl+F, dann Ctrl+V");
     });
     ui.add_space(6.0);
 

@@ -1,6 +1,6 @@
 {
   "patch": "1.0.1",
-  "checked": "2027-01-01",
+  "checked": "2027-01-02",
   "about": [
     "Mods und Bewertungen für den Regex-Ersteller. Nach einem Patch nur diese Datei ändern, danach: cargo test regex. Namen (names) und feste Texte (other) stehen hier, damit die Suche sie nicht versehentlich trifft.",
     "Mod-Texte: poe2.re (Spieldaten 1.0.1.2.3). Affixnamen: repoe-fork. Bewertungen: siehe sources.",
@@ -51,6 +51,42 @@
       "date": "2026-06-25",
       "patch": "0.5"
     },
+    "maxroll-tablets": { "name": "Maxroll: Tablet Farming Strategy", "url": "https://maxroll.gg/poe2/currency/tablet-farming-strategy", "date": "2026-12-30", "patch": "1.0" },
+    "ninthsky": { "name": "9SKY: Tablet Guide", "url": "https://ninthskygames.com/en/poe2/guides/poe2-tablet-guide", "date": "2026-12-25", "patch": "1.0.1" },
+    "dtgre": {
+      "name": "DTGRE: Which Tablets Are Worth Selling",
+      "url": "https://www.dtgre.com/2026/12/poe-2-which-tablets-worth-selling-best-mods-keep.html",
+      "date": "2026-12-26",
+      "patch": "1.0"
+    },
+    "cfn-mods": { "name": "CFNBoost: Best Mods for Every Type", "url": "https://cfnboost.com/tools/poe-2-modifiers/tablets", "date": "2027-01-02", "patch": "1.0.1" },
+    "cfn-breach": { "name": "CFNBoost: Breach Guide", "url": "https://cfnboost.com/blog/path-of-exile-2/guides/poe-2-breach-guide", "date": "2026-12-31", "patch": "1.0" },
+    "cfn-ritual": { "name": "CFNBoost: Ritual Guide", "url": "https://cfnboost.com/blog/path-of-exile-2/guides/poe-2-ritual-guide", "date": "2026-12-31", "patch": "1.0" },
+    "cfn-delirium": { "name": "CFNBoost: Delirium Guide", "url": "https://cfnboost.com/blog/path-of-exile-2/guides/poe-2-delirium-guide", "date": "2026-12-31", "patch": "1.0" },
+    "cfn-expedition": { "name": "CFNBoost: Expedition Guide", "url": "https://cfnboost.com/blog/path-of-exile-2/guides/poe-2-expedition-guide", "date": "2026-12-31", "patch": "1.0" },
+    "farmofexile": { "name": "Farm of Exile: Breach Catalyst Farming", "url": "https://farmofexile.com/poe2/article/breach-catalyst-farming", "date": "2026-12-12", "patch": "unbekannt" },
+    "aoeah-breach": {
+      "name": "AOEAH: Genesis Tree und Breach",
+      "url": "https://www.aoeah.com/news/4982--poe-2-10-best-genesis-tree-builds--breach-farming-guide",
+      "date": "2026-12",
+      "patch": "1.0"
+    },
+    "aoeah-temple": {
+      "name": "AOEAH: Vaal Temple Farm Guide",
+      "url": "https://www.aoeah.com/news/4987--poe-2-10-vaal-temple-cheat-sheet-best-layout--farm-guide",
+      "date": "2026-12",
+      "patch": "1.0"
+    },
+    "poe2fun-ritual": { "name": "POE2FUN: Ritual Farming", "url": "https://poe2fun.com/guides/how-to-farm-ritual", "date": "2026-12", "patch": "1.0" },
+    "poe2fun-delirium": { "name": "POE2FUN: Delirium Farming", "url": "https://poe2fun.com/guides/how-to-farm-delirium", "date": "2026-12", "patch": "1.0" },
+    "akrpg": {
+      "name": "AKRPG: Precursor Tablets Guide",
+      "url": "https://www.akrpg.com/news/1064--poe-2-precursor-tablets-guide-best-mods-price-reroll--farm-strategy",
+      "date": "2026-07-03",
+      "patch": "0.5"
+    },
+    "timesaver": { "name": "Timesaver: Tablet Prices", "url": "https://timesaver.gg/blog/poe2-tablet-prices-which-mods-worth-divines-0-5-5", "date": "2026-10-09", "patch": "0.5.5" },
+    "mmoso": { "name": "MMOSO: Tablet Value Guide", "url": "https://www.mmoso.com/news/path-of-exile-2-tablet-value-guide", "date": "2026-10-15", "patch": "0.5.5" },
     "aoeah": {
       "name": "AOEAH: Abyss Farming Guide",
       "url": "https://www.aoeah.com/news/4616--poe-2-05-abyss-farming-guide-best-faction-tablets--atlas-tree",
@@ -655,6 +691,11 @@
         "sources": ["dads", "rolling"]
       }
     ],
+    "worst": {
+      "mods": ["exposure", "smothering", "slowing"],
+      "why": "Die zwei tödlichen Mods und Temporal Chains: die will fast niemand in der Map haben.",
+      "sources": ["raiddex", "aida", "dads", "mtmmo"]
+    },
     "names": {
       "first": [
         "Abandoned",
@@ -818,10 +859,10 @@
           "abyss-treasures": {
             "rating": "top",
             "why": "Mehr Pits mit Belohnung ist der Kern von Abyss-Farming.",
-            "sources": ["epoe", "aoeah", "cfn-abyss"],
+            "sources": ["cfn-mods", "epoe", "aoeah"],
             "unsure": "Die Tier-Liste von Mobalytics (Omen-Farming) führt den Mod nicht auf."
           },
-          "abyss-champions": { "rating": "top", "why": "Rare Monster bringen die Omens. In den Tier-Listen der wichtigste Mod.", "sources": ["mobalytics", "epoe", "cfn-abyss"] },
+          "abyss-champions": { "rating": "top", "why": "Rare Monster bringen die Omens. In den Tier-Listen der wichtigste Mod.", "sources": ["mobalytics", "dtgre", "epoe"] },
           "abyss-hollows": { "rating": "gut", "why": "Ein ganzer Abyss mehr, hilft jedem Setup.", "sources": ["cfn-abyss", "aoeah", "mobalytics"] },
           "abyss-ossification": {
             "rating": "gut",
@@ -843,11 +884,16 @@
           },
           "exiled": { "rating": "gut", "why": "Rogue Exiles am Abyss geben die Diamanten (Heart of the Well), auch beim Verkauf gefragt.", "sources": ["aoeah", "poe2path", "exilemcp"] },
           "abyss-horde": { "rating": "okay", "why": "Mehr Monster pro Abyss.", "sources": ["mobalytics", "cfn-abyss"] },
-          "abyss-depths": { "rating": "okay", "why": "In den Depths gibt es bessere Belohnungen.", "sources": ["cfn-abyss", "exilemcp"], "unsure": "Mobalytics hält die Depths für Glückssache." },
+          "abyss-depths": {
+            "rating": "top",
+            "why": "In den Depths gibt es die besten Belohnungen und Omens.",
+            "sources": ["ninthsky", "maxroll-tablets", "dtgre", "cfn-abyss"],
+            "unsure": "Mobalytics (Patch 0.5) hielt die Depths noch für Glückssache."
+          },
           "collector": { "rating": "okay", "why": "Bessere Drops, auch aus Truhen.", "sources": ["cfn", "aoeah", "poe2path", "mobalytics"] },
           "abounding": { "rating": "okay", "why": "Mehr Magic und Rare Monster.", "sources": ["cfn", "mobalytics"] },
           "breeding": { "rating": "okay", "why": "Größere Gruppen.", "sources": ["cfn", "poe2path", "mobalytics"] },
-          "undertaking": { "rating": "okay", "why": "Zufälliger Zusatz, beim Verkauf gefragt.", "sources": ["exilemcp", "mobalytics"] }
+          "undertaking": { "rating": "gut", "why": "Bringt fast immer etwas und ist beim Verkauf gefragt.", "sources": ["maxroll-tablets", "ninthsky", "dtgre"] }
         },
         "switches": [
           {
@@ -857,6 +903,323 @@
             "sources": ["cfn-abyss", "mobalytics", "aoeah"],
             "unsure": "CFNBoost empfiehlt die Chance auf vier Abysses für jedes Setup. Als riskant eingestuft nach deiner Vorgabe.",
             "adds": { "abyss-schisms": "gut", "abyss-escalation": "okay", "challenger": "okay" }
+          }
+        ]
+      },
+      "breach": {
+        "label": "Breach",
+        "base": "Breach Tablet",
+        "rarity": "collector",
+        "ratings": {
+          "breach-invasion": {
+            "rating": "top",
+            "why": "Mehr Rare Monster, sobald der Breach stabil ist. Auch beim Verkauf der wertvollste Breach-Mod.",
+            "sources": ["maxroll-tablets", "ninthsky", "dtgre", "akrpg"],
+            "unsure": "Macht das Ende schwerer. Schwache Builds lassen ihn besser weg."
+          },
+          "breach-flow": {
+            "rating": "top",
+            "why": "Hiveblood treibt den Genesis Tree an, das ist der Kern vom Breach-Farming.",
+            "sources": ["aoeah-breach", "farmofexile", "cfn-breach", "maxroll-tablets"]
+          },
+          "breach-form": {
+            "rating": "gut",
+            "why": "Mehr Wombgifts für den Genesis Tree.",
+            "sources": ["farmofexile", "cfn-breach", "maxroll-tablets"],
+            "unsure": "AOEAH hält ihn für nebensächlich."
+          },
+          "breach-hand": { "rating": "gut", "why": "Stärkere Rare Monster geben mehr.", "sources": ["maxroll-tablets", "akrpg", "dtgre"], "unsure": "CFNBoost empfiehlt ihn nur starken Builds." },
+          "breach-horde": { "rating": "okay", "why": "Mehr Monster, sichere Wahl für allgemeine Beute.", "sources": ["cfn-mods", "dtgre"] },
+          "breach-flesh": { "rating": "okay", "why": "Bessere Wombgifts.", "sources": ["cfn-breach", "akrpg", "dtgre"] },
+          "breach-commander": { "rating": "okay", "why": "Nur wichtig, wenn du Vruun suchst.", "sources": ["cfn-breach"] },
+          "brimming": { "rating": "gut", "why": "Mehr Rare Monster lohnen sich fast überall.", "sources": ["cfn", "ninthsky", "dtgre"] },
+          "undertaking": { "rating": "gut", "why": "Bringt fast immer etwas und ist beim Verkauf gefragt.", "sources": ["maxroll-tablets", "ninthsky", "dtgre"] },
+          "exiled": {
+            "rating": "gut",
+            "why": "Auf jedem Tablet gut, sagt Maxroll; auch beim Verkauf gefragt.",
+            "sources": ["maxroll-tablets", "exilemcp", "akrpg"],
+            "unsure": "9SKY findet ihn nur für teure Abyss-Setups wichtig."
+          },
+          "abounding": { "rating": "okay", "why": "Mehr Magic und Rare Monster.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "collector": { "rating": "okay", "why": "Bessere Drops.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "breeding": { "rating": "okay", "why": "Größere Gruppen.", "sources": ["cfn-mods", "ninthsky", "dtgre"] },
+          "cartographer": { "rating": "okay", "why": "Gut, wenn dir Waystones ausgehen.", "sources": ["cfn-mods", "ninthsky"] }
+        },
+        "switches": [
+          {
+            "id": "risk",
+            "label": "Ich will mehr Risiko",
+            "why": "Nimmt Mods dazu, die mehr Beute bringen, aber die Monster deutlich härter machen.",
+            "sources": ["maxroll-tablets", "dtgre", "ninthsky"],
+            "adds": { "challenger": "gut" }
+          }
+        ]
+      },
+      "ritual": {
+        "label": "Ritual",
+        "base": "Ritual Tablet",
+        "rarity": "collector",
+        "ratings": {
+          "ritual-prayers": {
+            "rating": "top",
+            "why": "Jeder Reroll ist eine neue Chance auf ein teures Omen. Beim Verkauf der wertvollste Ritual-Mod.",
+            "sources": ["maxroll-tablets", "dtgre", "ninthsky", "akrpg"],
+            "unsure": "poe2fun rät, teure Reroll-Tablets nur für die letzten Maps zu kaufen."
+          },
+          "ritual-omens": { "rating": "top", "why": "Omens sind das, womit Ritual Geld bringt.", "sources": ["cfn-ritual", "maxroll-tablets", "dtgre", "poe2fun-ritual"] },
+          "ritual-sacrifice": { "rating": "gut", "why": "Mehr Tribute hilft jedem Setup.", "sources": ["cfn-ritual", "maxroll-tablets", "dtgre"] },
+          "ritual-dogma": { "rating": "gut", "why": "Mehr Rerolls für dasselbe Tribute.", "sources": ["poe2fun-ritual", "cfn-mods", "maxroll-tablets"] },
+          "ritual-devotion": { "rating": "gut", "why": "Teure Omens lassen sich leichter zurückstellen.", "sources": ["poe2fun-ritual", "maxroll-tablets", "dtgre"] },
+          "ritual-appeal": { "rating": "okay", "why": "Zurückgestelltes kommt früher wieder.", "sources": ["cfn-ritual"] },
+          "ritual-cult": { "rating": "okay", "why": "Mehr Rare Monster, also mehr Tribute.", "sources": ["cfn-ritual"], "unsure": "CFNBoost empfiehlt ihn nur starken Builds." },
+          "brimming": { "rating": "gut", "why": "Mehr Rare Monster lohnen sich fast überall.", "sources": ["cfn", "ninthsky", "dtgre"] },
+          "undertaking": { "rating": "gut", "why": "Bringt fast immer etwas und ist beim Verkauf gefragt.", "sources": ["maxroll-tablets", "ninthsky", "dtgre"] },
+          "exiled": {
+            "rating": "gut",
+            "why": "Auf jedem Tablet gut, sagt Maxroll; auch beim Verkauf gefragt.",
+            "sources": ["maxroll-tablets", "exilemcp", "akrpg"],
+            "unsure": "9SKY findet ihn nur für teure Abyss-Setups wichtig."
+          },
+          "abounding": { "rating": "okay", "why": "Mehr Magic und Rare Monster.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "collector": { "rating": "okay", "why": "Bessere Drops.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "breeding": { "rating": "okay", "why": "Größere Gruppen.", "sources": ["cfn-mods", "ninthsky", "dtgre"] },
+          "cartographer": { "rating": "okay", "why": "Gut, wenn dir Waystones ausgehen.", "sources": ["cfn-mods", "ninthsky"] }
+        },
+        "switches": [
+          {
+            "id": "risk",
+            "label": "Ich will mehr Risiko",
+            "why": "Nimmt Mods dazu, die mehr Beute bringen, aber die Monster deutlich härter machen.",
+            "sources": ["maxroll-tablets", "dtgre", "ninthsky"],
+            "adds": { "challenger": "gut" }
+          }
+        ]
+      },
+      "delirium": {
+        "label": "Delirium",
+        "base": "Delirium Tablet",
+        "rarity": "collector",
+        "ratings": {
+          "delirium-simulacrum": {
+            "rating": "top",
+            "why": "Simulacrum Splinters sind die Haupteinnahme. Alle Quellen nennen den Mod zuerst.",
+            "sources": ["maxroll-tablets", "cfn-delirium", "dtgre", "ninthsky"]
+          },
+          "delirium-mirrors": { "rating": "top", "why": "Mehr Spiegel, mehr Monster, mehr Splinters.", "sources": ["maxroll-tablets", "ninthsky", "poe2fun-delirium", "akrpg"] },
+          "delirium-phobia": { "rating": "gut", "why": "Bosse geben Splinters und Emotions.", "sources": ["maxroll-tablets", "dtgre", "cfn-delirium"] },
+          "delirium-persecution": { "rating": "gut", "why": "Mehr Monster im Nebel.", "sources": ["cfn-delirium", "ninthsky", "dtgre"] },
+          "delirium-shattering": { "rating": "gut", "why": "Mehr Shards, die zusätzliche Kämpfe starten.", "sources": ["maxroll-tablets", "dtgre", "poe2fun-delirium"] },
+          "delirium-unending": { "rating": "okay", "why": "Mehr Zeit im Nebel.", "sources": ["cfn-mods", "poe2fun-delirium"], "unsure": "Vor allem für langsamere Builds." },
+          "brimming": { "rating": "gut", "why": "Mehr Rare Monster lohnen sich fast überall.", "sources": ["cfn", "ninthsky", "dtgre"] },
+          "undertaking": { "rating": "gut", "why": "Bringt fast immer etwas und ist beim Verkauf gefragt.", "sources": ["maxroll-tablets", "ninthsky", "dtgre"] },
+          "exiled": {
+            "rating": "gut",
+            "why": "Auf jedem Tablet gut, sagt Maxroll; auch beim Verkauf gefragt.",
+            "sources": ["maxroll-tablets", "exilemcp", "akrpg"],
+            "unsure": "9SKY findet ihn nur für teure Abyss-Setups wichtig."
+          },
+          "abounding": { "rating": "okay", "why": "Mehr Magic und Rare Monster.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "collector": { "rating": "okay", "why": "Bessere Drops.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "breeding": { "rating": "okay", "why": "Größere Gruppen.", "sources": ["cfn-mods", "ninthsky", "dtgre"] },
+          "cartographer": { "rating": "okay", "why": "Gut, wenn dir Waystones ausgehen.", "sources": ["cfn-mods", "ninthsky"] }
+        },
+        "switches": [
+          {
+            "id": "slow",
+            "label": "Der Nebel läuft mir davon",
+            "why": "Nimmt die Mods dazu, die dir im Nebel mehr Zeit geben.",
+            "sources": ["cfn-delirium", "ninthsky"],
+            "adds": { "delirium-unending": "gut", "delirium-eternity": "gut", "delirium-freeze-time": "gut" }
+          },
+          {
+            "id": "risk",
+            "label": "Ich will mehr Risiko",
+            "why": "Nimmt Mods dazu, die mehr Beute bringen, aber die Monster deutlich härter machen.",
+            "sources": ["maxroll-tablets", "ninthsky"],
+            "adds": { "challenger": "gut", "delirium-madness": "okay" }
+          }
+        ]
+      },
+      "expedition": {
+        "label": "Expedition",
+        "base": "Expedition Tablet",
+        "rarity": "collector",
+        "ratings": {
+          "expedition-remnants": {
+            "rating": "top",
+            "why": "Mehr Remnants bringen mehr Verisium und bessere Beute. Der stärkste Expedition-Mod.",
+            "sources": ["cfn-expedition", "dtgre", "timesaver", "mmoso"]
+          },
+          "expedition-ancient-fiends": {
+            "rating": "gut",
+            "why": "Mehr Runic Modifiers, mehr Beute. Die gefragteste Kombination mit dem Remnant-Mod.",
+            "sources": ["dtgre", "ninthsky"],
+            "unsure": "Macht die Remnants auch schwerer."
+          },
+          "expedition-verisium": { "rating": "gut", "why": "Gut, wenn du Runeforging machst oder Verisium verkaufst.", "sources": ["cfn-expedition", "dtgre"] },
+          "expedition-knowledge": { "rating": "gut", "why": "Logbooks öffnen die Grand Expeditions.", "sources": ["cfn-expedition", "dtgre", "mmoso"] },
+          "expedition-twins": { "rating": "gut", "why": "Doppelte Runic Monster geben mehr Logbooks.", "sources": ["cfn-expedition", "exilemcp"] },
+          "expedition-sentinels": { "rating": "okay", "why": "Bringt weitere Runic Modifiers.", "sources": ["mmoso", "dtgre"], "unsure": "Macht die Begegnung gefährlicher." },
+          "expedition-preservation": { "rating": "okay", "why": "Ein Boss mehr, mit eigener Beute.", "sources": ["mmoso", "ninthsky"], "unsure": "Nur für Builds, die ihn sicher schaffen." },
+          "expedition-runes": { "rating": "okay", "why": "Mehr starke Monster zum Ausgraben.", "sources": ["cfn-expedition", "dtgre"] },
+          "expedition-ancient-evil": { "rating": "okay", "why": "Rare Monster geben mehr Logbooks.", "sources": ["cfn-expedition"] },
+          "expedition-power": { "rating": "okay", "why": "Mehr Beute von Monstern.", "sources": ["cfn-expedition"] },
+          "expedition-treasure": { "rating": "okay", "why": "Strongboxes sind beim Verkauf gefragt.", "sources": ["exilemcp", "cfn-expedition"] },
+          "brimming": { "rating": "gut", "why": "Mehr Rare Monster lohnen sich fast überall.", "sources": ["cfn", "ninthsky", "dtgre"] },
+          "undertaking": { "rating": "gut", "why": "Bringt fast immer etwas und ist beim Verkauf gefragt.", "sources": ["maxroll-tablets", "ninthsky", "dtgre"] },
+          "exiled": {
+            "rating": "gut",
+            "why": "Auf jedem Tablet gut, sagt Maxroll; auch beim Verkauf gefragt.",
+            "sources": ["maxroll-tablets", "exilemcp", "akrpg"],
+            "unsure": "9SKY findet ihn nur für teure Abyss-Setups wichtig."
+          },
+          "abounding": { "rating": "okay", "why": "Mehr Magic und Rare Monster.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "collector": { "rating": "okay", "why": "Bessere Drops.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "breeding": { "rating": "okay", "why": "Größere Gruppen.", "sources": ["cfn-mods", "ninthsky", "dtgre"] },
+          "cartographer": { "rating": "okay", "why": "Gut, wenn dir Waystones ausgehen.", "sources": ["cfn-mods", "ninthsky"] }
+        },
+        "switches": [
+          {
+            "id": "risk",
+            "label": "Ich will mehr Risiko",
+            "why": "Nimmt Mods dazu, die mehr Beute bringen, aber die Monster deutlich härter machen.",
+            "sources": ["maxroll-tablets", "dtgre", "ninthsky"],
+            "adds": { "challenger": "gut" }
+          }
+        ]
+      },
+      "temple": {
+        "label": "Temple",
+        "base": "Temple Tablet",
+        "rarity": "collector",
+        "ratings": {
+          "temple-token-chance": {
+            "rating": "top",
+            "why": "Jeder Besuch im Tempel kostet 6 Crystals, mehr Crystals heißt mehr Tempel.",
+            "sources": ["maxroll-tablets", "cfn-mods", "dtgre", "aoeah-temple"]
+          },
+          "temple-boss-chance": { "rating": "gut", "why": "Ein Unique-Monster mit eigener Beute.", "sources": ["maxroll-tablets", "cfn-mods"] },
+          "temple-rare-chest-chance": { "rating": "gut", "why": "Bessere Truhen an den Beacons.", "sources": ["cfn-mods", "dtgre"] },
+          "contest": { "rating": "okay", "why": "Passt zum Unique-Monster am Beacon.", "sources": ["maxroll-tablets"] },
+          "temple-pack-size": { "rating": "okay", "why": "Mehr Monster an den Beacons.", "sources": ["dtgre"] },
+          "temple-extra-packs": { "rating": "okay", "why": "Mehr Monster an den Beacons.", "sources": ["dtgre"] },
+          "temple-extra-packs-chance": { "rating": "okay", "why": "Mehr Monster an den Beacons.", "sources": ["dtgre"] },
+          "brimming": { "rating": "gut", "why": "Mehr Rare Monster lohnen sich fast überall.", "sources": ["cfn", "ninthsky", "dtgre"] },
+          "undertaking": { "rating": "gut", "why": "Bringt fast immer etwas und ist beim Verkauf gefragt.", "sources": ["maxroll-tablets", "ninthsky", "dtgre"] },
+          "exiled": {
+            "rating": "gut",
+            "why": "Auf jedem Tablet gut, sagt Maxroll; auch beim Verkauf gefragt.",
+            "sources": ["maxroll-tablets", "exilemcp", "akrpg"],
+            "unsure": "9SKY findet ihn nur für teure Abyss-Setups wichtig."
+          },
+          "abounding": { "rating": "okay", "why": "Mehr Magic und Rare Monster.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "collector": { "rating": "okay", "why": "Bessere Drops.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "breeding": { "rating": "okay", "why": "Größere Gruppen.", "sources": ["cfn-mods", "ninthsky", "dtgre"] },
+          "cartographer": { "rating": "okay", "why": "Gut, wenn dir Waystones ausgehen.", "sources": ["cfn-mods", "ninthsky"] }
+        },
+        "switches": [
+          {
+            "id": "risk",
+            "label": "Ich will mehr Risiko",
+            "why": "Nimmt Mods dazu, die mehr Beute bringen, aber die Monster deutlich härter machen.",
+            "sources": ["maxroll-tablets", "dtgre", "ninthsky"],
+            "adds": { "challenger": "gut" }
+          }
+        ]
+      },
+      "irradiated": {
+        "label": "Irradiated",
+        "base": "Irradiated Tablet",
+        "rarity": "collector",
+        "ratings": {
+          "undertaking": { "rating": "top", "why": "Auf Irradiated der beste Mod.", "sources": ["ninthsky", "dtgre", "maxroll-tablets"] },
+          "cartographer": { "rating": "top", "why": "Mehr Waystones und damit auch mehr Tablets. Laut Maxroll Pflicht.", "sources": ["maxroll-tablets", "akrpg", "cfn-mods"] },
+          "brimming": { "rating": "gut", "why": "Mehr Rare Monster.", "sources": ["maxroll-tablets", "dtgre", "cfn"] },
+          "abounding": { "rating": "gut", "why": "Mehr Magic und Rare Monster.", "sources": ["maxroll-tablets", "dtgre"] },
+          "exiled": {
+            "rating": "gut",
+            "why": "Auf jedem Tablet gut, sagt Maxroll; auch beim Verkauf gefragt.",
+            "sources": ["maxroll-tablets", "exilemcp", "akrpg"],
+            "unsure": "9SKY findet ihn nur für teure Abyss-Setups wichtig."
+          },
+          "collector": { "rating": "okay", "why": "Bessere Drops.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "breeding": { "rating": "okay", "why": "Größere Gruppen.", "sources": ["cfn-mods", "ninthsky", "dtgre"] }
+        },
+        "switches": [
+          {
+            "id": "risk",
+            "label": "Ich will mehr Risiko",
+            "why": "Nimmt Mods dazu, die mehr Beute bringen, aber die Monster deutlich härter machen.",
+            "sources": ["maxroll-tablets", "dtgre", "ninthsky"],
+            "adds": { "challenger": "gut" },
+            "unsure": "Für Tablet-Farming nennt Maxroll die höhere Effectiveness sogar Pflicht."
+          }
+        ]
+      },
+      "overseer": {
+        "label": "Overseer",
+        "base": "Overseer Tablet",
+        "rarity": "collector",
+        "ratings": {
+          "overseer-hoards": { "rating": "top", "why": "Mehr Beute vom Boss. Zusammen mit Rarity die beste Kombination.", "sources": ["dtgre", "cfn-mods", "akrpg"] },
+          "overseer-treasure": { "rating": "top", "why": "Bessere Beute vom Boss.", "sources": ["dtgre", "cfn-mods", "akrpg"] },
+          "overseer-pathways": { "rating": "gut", "why": "Füllt deinen Vorrat an Waystones auf.", "sources": ["cfn-mods", "dtgre"] },
+          "overseer-wisps": { "rating": "gut", "why": "Für das Farmen von Azmeri Spirits.", "sources": ["akrpg"], "unsure": "Nur eine Quelle, noch von Patch 0.5." },
+          "azmeri": { "rating": "gut", "why": "Für das Farmen von Azmeri Spirits.", "sources": ["akrpg"], "unsure": "Nur eine Quelle, noch von Patch 0.5." },
+          "contest": { "rating": "okay", "why": "Gut, wenn du Bosse farmst.", "sources": ["ninthsky"] },
+          "brimming": { "rating": "gut", "why": "Mehr Rare Monster lohnen sich fast überall.", "sources": ["cfn", "ninthsky", "dtgre"] },
+          "undertaking": { "rating": "gut", "why": "Bringt fast immer etwas und ist beim Verkauf gefragt.", "sources": ["maxroll-tablets", "ninthsky", "dtgre"] },
+          "exiled": {
+            "rating": "gut",
+            "why": "Auf jedem Tablet gut, sagt Maxroll; auch beim Verkauf gefragt.",
+            "sources": ["maxroll-tablets", "exilemcp", "akrpg"],
+            "unsure": "9SKY findet ihn nur für teure Abyss-Setups wichtig."
+          },
+          "abounding": { "rating": "okay", "why": "Mehr Magic und Rare Monster.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "collector": { "rating": "okay", "why": "Bessere Drops.", "sources": ["ninthsky", "cfn", "dtgre"] },
+          "breeding": { "rating": "okay", "why": "Größere Gruppen.", "sources": ["cfn-mods", "ninthsky", "dtgre"] },
+          "cartographer": { "rating": "okay", "why": "Gut, wenn dir Waystones ausgehen.", "sources": ["cfn-mods", "ninthsky"] }
+        },
+        "switches": [
+          {
+            "id": "risk",
+            "label": "Ich will mehr Risiko",
+            "why": "Nimmt Mods dazu, die mehr Beute bringen, aber die Monster deutlich härter machen.",
+            "sources": ["maxroll-tablets", "dtgre", "ninthsky"],
+            "adds": { "challenger": "gut" }
+          }
+        ]
+      },
+      "allgemein": {
+        "label": "Allgemein",
+        "base": "Tablet",
+        "rarity": "collector",
+        "ratings": {
+          "undertaking": { "rating": "top", "why": "Auf jedem Tablet gut und beim Verkauf gefragt.", "sources": ["maxroll-tablets", "dtgre", "timesaver"] },
+          "brimming": { "rating": "top", "why": "Lohnt sich bei fast jeder Strategie.", "sources": ["cfn-mods", "ninthsky", "dtgre"] },
+          "cartographer": {
+            "rating": "gut",
+            "why": "Auf jedem Tablet nützlich, wenn dir Waystones ausgehen.",
+            "sources": ["cfn-mods", "maxroll-tablets"],
+            "unsure": "9SKY findet ihn nur bei Waystone-Mangel wichtig."
+          },
+          "abounding": { "rating": "gut", "why": "Mehr Magic und Rare Monster.", "sources": ["ninthsky", "maxroll-tablets", "dtgre"] },
+          "breeding": { "rating": "gut", "why": "Größere Gruppen.", "sources": ["cfn-mods", "ninthsky"] },
+          "exiled": {
+            "rating": "gut",
+            "why": "Auf jedem Tablet gut, sagt Maxroll; auch beim Verkauf gefragt.",
+            "sources": ["maxroll-tablets", "exilemcp", "akrpg"],
+            "unsure": "9SKY findet ihn nur für teure Abyss-Setups wichtig."
+          },
+          "collector": { "rating": "okay", "why": "Bessere Drops.", "sources": ["ninthsky", "cfn", "dtgre"] }
+        },
+        "switches": [
+          {
+            "id": "risk",
+            "label": "Ich will mehr Risiko",
+            "why": "Nimmt Mods dazu, die mehr Beute bringen, aber die Monster deutlich härter machen.",
+            "sources": ["maxroll-tablets", "dtgre", "ninthsky"],
+            "adds": { "challenger": "gut" }
           }
         ]
       }
@@ -947,80 +1310,303 @@
         "id": "breach-commander",
         "on": "breach",
         "text": ["Unstable Breaches in Map have (20-50)% increased chance to contain Vruun, Marshal of Xesht"],
-        "name": "of the Commander"
+        "name": "of the Commander",
+        "de": "Öfter Vruun, Marshal of Xesht"
       },
-      { "id": "breach-flesh", "on": "breach", "text": ["Wombgifts have (10-30)% chance to drop one Level higher in Map"], "name": "of the Flesh" },
-      { "id": "breach-flow", "on": "breach", "text": ["(30-60)% increased Quantity of Hiveblood found in Map"], "name": "of the Flow" },
-      { "id": "breach-form", "on": "breach", "text": ["(30-60)% increased Quantity of Wombgifts found in Map"], "name": "of the Form" },
-      { "id": "breach-hand", "on": "breach", "text": ["(5-20)% increased Effectiveness of Rare Breach Monsters in Map"], "name": "of the Hand" },
-      { "id": "breach-horde", "on": "breach", "text": ["Breaches in Map have (5-15)% increased Pack Size"], "name": "of the Horde" },
-      { "id": "breach-invasion", "on": "breach", "text": ["Unstable Breaches in Map spawn (1-2) additional Rare Monsters when Stabilised"], "name": "of the Invasion" },
-      { "id": "ritual-appeal", "on": "ritual", "text": ["Favours Deferred at Ritual Altars in Map reappear (25-40)% sooner"], "name": "of the Appeal" },
-      { "id": "ritual-cult", "on": "ritual", "text": ["Revived Monsters from Ritual Altars in Map have (25-40)% increased chance to be Rare"], "name": "of the Cult" },
-      { "id": "ritual-devotion", "on": "ritual", "text": ["Deferring Favours at Ritual Altars in Map costs (30-20)% reduced Tribute"], "name": "of Devotion" },
-      { "id": "ritual-dogma", "on": "ritual", "text": ["Rerolling Favours at Ritual Altars in Map costs (30-20)% reduced Tribute"], "name": "of the Dogma" },
+      {
+        "id": "breach-flesh",
+        "on": "breach",
+        "text": ["Wombgifts have (10-30)% chance to drop one Level higher in Map"],
+        "name": "of the Flesh",
+        "de": "Wombgifts öfter eine Stufe höher"
+      },
+      { "id": "breach-flow", "on": "breach", "text": ["(30-60)% increased Quantity of Hiveblood found in Map"], "name": "of the Flow", "de": "Mehr Hiveblood" },
+      { "id": "breach-form", "on": "breach", "text": ["(30-60)% increased Quantity of Wombgifts found in Map"], "name": "of the Form", "de": "Mehr Wombgifts" },
+      {
+        "id": "breach-hand",
+        "on": "breach",
+        "text": ["(5-20)% increased Effectiveness of Rare Breach Monsters in Map"],
+        "name": "of the Hand",
+        "de": "Rare Breach-Monster sind stärker (Effectiveness)"
+      },
+      { "id": "breach-horde", "on": "breach", "text": ["Breaches in Map have (5-15)% increased Pack Size"], "name": "of the Horde", "de": "Breaches haben mehr Pack Size" },
+      {
+        "id": "breach-invasion",
+        "on": "breach",
+        "text": ["Unstable Breaches in Map spawn (1-2) additional Rare Monsters when Stabilised"],
+        "name": "of the Invasion",
+        "de": "Zusätzliche Rare Monster beim Stabilisieren"
+      },
+      {
+        "id": "ritual-appeal",
+        "on": "ritual",
+        "text": ["Favours Deferred at Ritual Altars in Map reappear (25-40)% sooner"],
+        "name": "of the Appeal",
+        "de": "Zurückgestellte Favours kommen schneller wieder"
+      },
+      {
+        "id": "ritual-cult",
+        "on": "ritual",
+        "text": ["Revived Monsters from Ritual Altars in Map have (25-40)% increased chance to be Rare"],
+        "name": "of the Cult",
+        "de": "Wiederbelebte Monster öfter Rare"
+      },
+      {
+        "id": "ritual-devotion",
+        "on": "ritual",
+        "text": ["Deferring Favours at Ritual Altars in Map costs (30-20)% reduced Tribute"],
+        "name": "of Devotion",
+        "de": "Zurückstellen (Defer) kostet weniger Tribute"
+      },
+      {
+        "id": "ritual-dogma",
+        "on": "ritual",
+        "text": ["Rerolling Favours at Ritual Altars in Map costs (30-20)% reduced Tribute"],
+        "name": "of the Dogma",
+        "de": "Rerolls kosten weniger Tribute"
+      },
       {
         "id": "ritual-foundling",
         "on": "ritual",
         "text": ["Revived Monsters from Ritual Altars in Map have (35-70)% increased chance to be Magic"],
-        "name": "of the Foundling"
+        "name": "of the Foundling",
+        "de": "Wiederbelebte Monster öfter Magic"
       },
-      { "id": "ritual-occult", "on": "ritual", "text": ["Favours Rerolled at Ritual Altars in Map have (3-6)% chance to cost no Tribute"], "name": "of the Occult" },
-      { "id": "ritual-omens", "on": "ritual", "text": ["Ritual Favours in Map have (35-70)% increased chance to be Omens"], "name": "of Omens" },
-      { "id": "ritual-prayers", "on": "ritual", "text": ["Ritual Altars in Map allow rerolling Favours (1-3) additional times"], "name": "of Prayers" },
-      { "id": "ritual-sacrifice", "on": "ritual", "text": ["Monsters Sacrificed at Ritual Altars in Map grant (18-30)% increased Tribute"], "name": "of Sacrifice" },
-      { "id": "delirium-eternity", "on": "delirium", "text": ["Delirium Fog in Map lasts (6-12) additional seconds before dissipating"], "name": "of Eternity" },
-      { "id": "delirium-freeze-time", "on": "delirium", "text": ["Slaying Rare Monsters in Map pauses the Delirium Mirror Timer for (3-5) seconds"], "name": "of Freeze Time" },
-      { "id": "delirium-madness", "on": "delirium", "text": ["Delirium Fog in Map applies (15-30)% increased Deliriousness to Players"], "name": "of Madness" },
-      { "id": "delirium-mirrors", "on": "delirium", "text": ["Delirium Fog in Map spawns (15-30)% increased Fracturing Mirrors"], "name": "of Mirrors" },
-      { "id": "delirium-persecution", "on": "delirium", "text": ["Delirium Monsters in Map have (15-30)% increased Pack Size"], "name": "of Persecution" },
-      { "id": "delirium-phobia", "on": "delirium", "text": ["Delirium Encounters in Map are (15-30)% more likely to spawn Unique Bosses"], "name": "of Phobia" },
-      { "id": "delirium-shattering", "on": "delirium", "text": ["Delirium Fog in Map spawns (12-26)% increased Mirror Shards"], "name": "of Shattering" },
-      { "id": "delirium-simulacrum", "on": "delirium", "text": ["(15-30)% increased Stack size of Simulacrum Splinters found in Map"], "name": "of the Simulacrum" },
-      { "id": "delirium-unending", "on": "delirium", "text": ["Delirium Fog in Map dissipates (30-20)% slower"], "name": "of the Unending" },
-      { "id": "expedition-ancient-evil", "on": "expedition", "text": ["The first (1-2) unearthed Runic Monsters will be Rare Monsters in Map"], "name": "of Ancient Evil" },
+      {
+        "id": "ritual-occult",
+        "on": "ritual",
+        "text": ["Favours Rerolled at Ritual Altars in Map have (3-6)% chance to cost no Tribute"],
+        "name": "of the Occult",
+        "de": "Chance auf kostenlose Rerolls"
+      },
+      {
+        "id": "ritual-omens",
+        "on": "ritual",
+        "text": ["Ritual Favours in Map have (35-70)% increased chance to be Omens"],
+        "name": "of Omens",
+        "de": "Favours sind öfter Omens"
+      },
+      {
+        "id": "ritual-prayers",
+        "on": "ritual",
+        "text": ["Ritual Altars in Map allow rerolling Favours (1-3) additional times"],
+        "name": "of Prayers",
+        "de": "Favours öfter neu würfeln (Rerolls)"
+      },
+      {
+        "id": "ritual-sacrifice",
+        "on": "ritual",
+        "text": ["Monsters Sacrificed at Ritual Altars in Map grant (18-30)% increased Tribute"],
+        "name": "of Sacrifice",
+        "de": "Mehr Tribute"
+      },
+      {
+        "id": "delirium-eternity",
+        "on": "delirium",
+        "text": ["Delirium Fog in Map lasts (6-12) additional seconds before dissipating"],
+        "name": "of Eternity",
+        "de": "Der Nebel hält ein paar Sekunden länger"
+      },
+      {
+        "id": "delirium-freeze-time",
+        "on": "delirium",
+        "text": ["Slaying Rare Monsters in Map pauses the Delirium Mirror Timer for (3-5) seconds"],
+        "name": "of Freeze Time",
+        "de": "Rare Monster halten den Timer an"
+      },
+      {
+        "id": "delirium-madness",
+        "on": "delirium",
+        "text": ["Delirium Fog in Map applies (15-30)% increased Deliriousness to Players"],
+        "name": "of Madness",
+        "de": "Mehr Deliriousness (härter)"
+      },
+      {
+        "id": "delirium-mirrors",
+        "on": "delirium",
+        "text": ["Delirium Fog in Map spawns (15-30)% increased Fracturing Mirrors"],
+        "name": "of Mirrors",
+        "de": "Mehr Fracturing Mirrors"
+      },
+      {
+        "id": "delirium-persecution",
+        "on": "delirium",
+        "text": ["Delirium Monsters in Map have (15-30)% increased Pack Size"],
+        "name": "of Persecution",
+        "de": "Delirium-Monster haben mehr Pack Size"
+      },
+      {
+        "id": "delirium-phobia",
+        "on": "delirium",
+        "text": ["Delirium Encounters in Map are (15-30)% more likely to spawn Unique Bosses"],
+        "name": "of Phobia",
+        "de": "Öfter Unique-Bosse"
+      },
+      {
+        "id": "delirium-shattering",
+        "on": "delirium",
+        "text": ["Delirium Fog in Map spawns (12-26)% increased Mirror Shards"],
+        "name": "of Shattering",
+        "de": "Mehr Mirror Shards"
+      },
+      {
+        "id": "delirium-simulacrum",
+        "on": "delirium",
+        "text": ["(15-30)% increased Stack size of Simulacrum Splinters found in Map"],
+        "name": "of the Simulacrum",
+        "de": "Größere Stapel Simulacrum Splinters"
+      },
+      {
+        "id": "delirium-unending",
+        "on": "delirium",
+        "text": ["Delirium Fog in Map dissipates (30-20)% slower"],
+        "name": "of the Unending",
+        "de": "Der Nebel verschwindet langsamer"
+      },
+      {
+        "id": "expedition-ancient-evil",
+        "on": "expedition",
+        "text": ["The first (1-2) unearthed Runic Monsters will be Rare Monsters in Map"],
+        "name": "of Ancient Evil",
+        "de": "Die ersten Runic Monster sind Rare"
+      },
       {
         "id": "expedition-ancient-fiends",
         "on": "expedition",
         "text": ["Verisium Remnants have +(25-35)% chance to add an additional Runic Modifier in Map"],
-        "name": "of Ancient Fiends"
+        "name": "of Ancient Fiends",
+        "de": "Remnants mit zusätzlichem Runic Modifier"
       },
-      { "id": "expedition-demolition", "on": "expedition", "text": ["(5-10)% increased Expedition Explosive Area of Effect in Map"], "name": "of the Demolition" },
+      {
+        "id": "expedition-demolition",
+        "on": "expedition",
+        "text": ["(5-10)% increased Expedition Explosive Area of Effect in Map"],
+        "name": "of the Demolition",
+        "de": "Größerer Explosionsradius"
+      },
       {
         "id": "expedition-knowledge",
         "on": "expedition",
         "text": ["(15-25)% increased Quantity of Expedition Logbooks dropped by Runic Monsters in Map"],
-        "name": "of Knowledge"
+        "name": "of Knowledge",
+        "de": "Mehr Logbooks"
       },
-      { "id": "expedition-past", "on": "expedition", "text": ["Expeditions contain (1-2) Vaal Relics in Map"], "name": "of the Past" },
-      { "id": "expedition-power", "on": "expedition", "text": ["(15-25)% increased Expedition Monster Rarity in Map"], "name": "of Power" },
-      { "id": "expedition-preservation", "on": "expedition", "text": ["Expeditions contain 1 Additional Boss encased in ice in Map"], "name": "of Preservation" },
+      { "id": "expedition-past", "on": "expedition", "text": ["Expeditions contain (1-2) Vaal Relics in Map"], "name": "of the Past", "de": "Vaal Relics" },
+      {
+        "id": "expedition-power",
+        "on": "expedition",
+        "text": ["(15-25)% increased Expedition Monster Rarity in Map"],
+        "name": "of Power",
+        "de": "Expedition-Monster öfter Magic und Rare"
+      },
+      {
+        "id": "expedition-preservation",
+        "on": "expedition",
+        "text": ["Expeditions contain 1 Additional Boss encased in ice in Map"],
+        "name": "of Preservation",
+        "de": "Zusätzlicher Boss im Eis"
+      },
       {
         "id": "expedition-remnants",
         "on": "expedition",
         "text": ["Expeditions have +(30-40)% Surpassing chance to contain an additional Verisium Remnant"],
-        "name": "of Remnants"
+        "name": "of Remnants",
+        "de": "Öfter ein zusätzlicher Verisium Remnant"
       },
-      { "id": "expedition-runes", "on": "expedition", "text": ["Map contains (15-25)% increased number of Runic Monster Markers"], "name": "of Runes" },
-      { "id": "expedition-sentinels", "on": "expedition", "text": ["Expeditions contain (1-2) Additional Verisium Sentries in Map"], "name": "of Sentinels" },
-      { "id": "expedition-treasure", "on": "expedition", "text": ["Expeditions contain (1-2) buried Strongboxes in Map"], "name": "of Treasure" },
-      { "id": "expedition-twins", "on": "expedition", "text": ["Expeditions have +(30-40)% Surpassing chance to Duplicate Runic Monsters in Map"], "name": "of Twins" },
-      { "id": "expedition-verisium", "on": "expedition", "text": ["Monsters from Verisium Remnants drop (15-25)% increased Verisium"], "name": "of Verisium" },
-      { "id": "temple-boss-chance", "on": "temple", "text": ["(10-25)% chance to add a Vaal Beacon Unique Monster to the Map"] },
-      { "id": "temple-extra-packs", "on": "temple", "text": ["1 extra pack of Monsters around Vaal Beacons in Map"] },
-      { "id": "temple-extra-packs-chance", "on": "temple", "text": ["(30-60)% chance for an extra packs of Monsters around Vaal Beacons in Map"] },
-      { "id": "temple-pack-size", "on": "temple", "text": ["(10-30)% increased Pack Size for Monsters around Vaal Beacons in Map"] },
-      { "id": "temple-rare-chest-chance", "on": "temple", "text": ["(30-60)% increased chance Vaal Beacon Chests are Rare in Map"] },
-      { "id": "temple-secondary-encounters", "on": "temple", "text": ["(25-50)% increased chance Vaal Beacons summon additional Monsters in Map"] },
-      { "id": "temple-token-chance", "on": "temple", "text": ["(5-10)% chance to gain an additional Crystal from Vaal Beacons in Map"] },
-      { "id": "overseer-compartments", "on": "overseer", "text": ["Map contains (1-2) additional Strongboxes"], "name": "of Compartments" },
-      { "id": "overseer-conquering", "on": "overseer", "text": ["Map Bosses grant (40-80)% increased Experience"], "name": "of Conquering" },
-      { "id": "overseer-crystals", "on": "overseer", "text": ["Map contains (1-2) additional Essences"], "name": "of Crystals" },
-      { "id": "overseer-hoards", "on": "overseer", "text": ["(13-20)% increased Quantity of Items dropped by Map Bosses"], "name": "of Hoards" },
-      { "id": "overseer-pathways", "on": "overseer", "text": ["(18-30)% increased Quantity of Waystones dropped by Map Bosses"], "name": "of Pathways" },
-      { "id": "overseer-treasure", "on": "overseer", "text": ["(35-60)% increased Rarity of Items dropped by Map Bosses"], "name": "of Treasure" },
-      { "id": "overseer-wisps", "on": "overseer", "text": ["Map contains (1-2) additional Azmeri Spirits"], "name": "of Wisps" },
-      { "id": "overseer-worship", "on": "overseer", "text": ["Map contains (1-2) additional Shrines"], "name": "of Worship" }
+      {
+        "id": "expedition-runes",
+        "on": "expedition",
+        "text": ["Map contains (15-25)% increased number of Runic Monster Markers"],
+        "name": "of Runes",
+        "de": "Mehr Runic-Monster-Marker"
+      },
+      {
+        "id": "expedition-sentinels",
+        "on": "expedition",
+        "text": ["Expeditions contain (1-2) Additional Verisium Sentries in Map"],
+        "name": "of Sentinels",
+        "de": "Zusätzliche Verisium Sentries"
+      },
+      {
+        "id": "expedition-treasure",
+        "on": "expedition",
+        "text": ["Expeditions contain (1-2) buried Strongboxes in Map"],
+        "name": "of Treasure",
+        "de": "Vergrabene Strongboxes"
+      },
+      {
+        "id": "expedition-twins",
+        "on": "expedition",
+        "text": ["Expeditions have +(30-40)% Surpassing chance to Duplicate Runic Monsters in Map"],
+        "name": "of Twins",
+        "de": "Runic Monster werden verdoppelt"
+      },
+      {
+        "id": "expedition-verisium",
+        "on": "expedition",
+        "text": ["Monsters from Verisium Remnants drop (15-25)% increased Verisium"],
+        "name": "of Verisium",
+        "de": "Mehr Verisium"
+      },
+      {
+        "id": "temple-boss-chance",
+        "on": "temple",
+        "text": ["(10-25)% chance to add a Vaal Beacon Unique Monster to the Map"],
+        "de": "Chance auf ein Unique-Monster am Beacon"
+      },
+      { "id": "temple-extra-packs", "on": "temple", "text": ["1 extra pack of Monsters around Vaal Beacons in Map"], "de": "Eine zusätzliche Monstergruppe an Beacons" },
+      {
+        "id": "temple-extra-packs-chance",
+        "on": "temple",
+        "text": ["(30-60)% chance for an extra packs of Monsters around Vaal Beacons in Map"],
+        "de": "Chance auf zusätzliche Monstergruppen an Beacons"
+      },
+      { "id": "temple-pack-size", "on": "temple", "text": ["(10-30)% increased Pack Size for Monsters around Vaal Beacons in Map"], "de": "Mehr Pack Size an Beacons" },
+      { "id": "temple-rare-chest-chance", "on": "temple", "text": ["(30-60)% increased chance Vaal Beacon Chests are Rare in Map"], "de": "Beacon-Truhen öfter Rare" },
+      {
+        "id": "temple-secondary-encounters",
+        "on": "temple",
+        "text": ["(25-50)% increased chance Vaal Beacons summon additional Monsters in Map"],
+        "de": "Beacons rufen öfter weitere Monster"
+      },
+      {
+        "id": "temple-token-chance",
+        "on": "temple",
+        "text": ["(5-10)% chance to gain an additional Crystal from Vaal Beacons in Map"],
+        "de": "Chance auf einen zusätzlichen Crystal"
+      },
+      { "id": "overseer-compartments", "on": "overseer", "text": ["Map contains (1-2) additional Strongboxes"], "name": "of Compartments", "de": "Zusätzliche Strongboxes" },
+      {
+        "id": "overseer-conquering",
+        "on": "overseer",
+        "text": ["Map Bosses grant (40-80)% increased Experience"],
+        "name": "of Conquering",
+        "de": "Mehr Erfahrung von Map-Bossen"
+      },
+      { "id": "overseer-crystals", "on": "overseer", "text": ["Map contains (1-2) additional Essences"], "name": "of Crystals", "de": "Zusätzliche Essences" },
+      {
+        "id": "overseer-hoards",
+        "on": "overseer",
+        "text": ["(13-20)% increased Quantity of Items dropped by Map Bosses"],
+        "name": "of Hoards",
+        "de": "Map-Bosse lassen mehr fallen (Quantity)"
+      },
+      {
+        "id": "overseer-pathways",
+        "on": "overseer",
+        "text": ["(18-30)% increased Quantity of Waystones dropped by Map Bosses"],
+        "name": "of Pathways",
+        "de": "Mehr Waystones von Map-Bossen"
+      },
+      {
+        "id": "overseer-treasure",
+        "on": "overseer",
+        "text": ["(35-60)% increased Rarity of Items dropped by Map Bosses"],
+        "name": "of Treasure",
+        "de": "Map-Bosse lassen Besseres fallen (Rarity)"
+      },
+      { "id": "overseer-wisps", "on": "overseer", "text": ["Map contains (1-2) additional Azmeri Spirits"], "name": "of Wisps", "de": "Zusätzliche Azmeri Spirits" },
+      { "id": "overseer-worship", "on": "overseer", "text": ["Map contains (1-2) additional Shrines"], "name": "of Worship", "de": "Zusätzliche Shrines" }
     ],
     "names": {
       "first": [
@@ -1154,6 +1740,14 @@
       "Overseer Tablet",
       "Tablet",
       "Adds Abysses to a Map",
+      "Adds an Otherworldly Breach to a Map",
+      "Adds an Otherworldy Breach to a Map",
+      "Adds Ritual Altars to a Map",
+      "Adds a Mirror of Delirium to a Map",
+      "Adds a Kalguuran Expedition to a Map",
+      "Adds Vaal Beacons to a Map",
+      "Adds Irradiated to a Map",
+      "Empowers the Map Boss of a Map",
       "# uses remaining",
       "Can be used in a personal Map Device to add modifiers to a Map."
     ]
