@@ -2,7 +2,7 @@
 
 use super::{key_badge, App};
 use crate::icons::Icons;
-use crate::regex::{bad, build, full, hints, limits, make_possible, share, skill_icon, Built, Choice, Danger, Group, Kind, Mod, Rating, Reason, Switch, DATA, LEVELS, MAX_LEN, MAX_TIER, USES, VALUES};
+use crate::regex::{bad, build, full, hints, limits, make_possible, share, skill_icon, Built, Choice, Danger, Group, Kind, Mod, Rating, Reason, Revives, Switch, DATA, LEVELS, MAX_LEN, MAX_TIER, USES, VALUES};
 use crate::theme::{self, *};
 use crate::win;
 use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, RichText, Sense, Stroke};
@@ -112,14 +112,12 @@ fn wanted(c: &Choice) -> String {
             };
             let mut need: Vec<String> = Vec::new();
             need.extend(c.minimum().all().iter().zip(VALUES).filter(|(v, _)| **v > 0).map(|(v, (name, ..))| format!("{v} %+ {name}")));
-            if c.needs_no_revives() {
-                need.push("0 Revives".into());
+            match c.revives() {
+                Some(0) => need.push("0 Revives".into()),
+                Some(r) => need.push(format!("mindestens {r} Revives")),
+                None => {}
             }
             if c.pro {
-                match c.stone.revives {
-                    Some(r) if r > 0 => need.push(format!("mindestens {r} Revives")),
-                    _ => {}
-                }
                 match c.stone.corrupted {
                     Some(true) => s += ", corrupted",
                     Some(false) => s += ", nicht corrupted",
@@ -180,30 +178,6 @@ fn tile(ui: &mut egui::Ui, icons: &Icons, url: &str, name: &str, on: bool, width
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Five stars; a click sets the level.
-fn stars(ui: &mut egui::Ui, level: u8) -> Option<u8> {
-    let mut picked = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        // stars up to the mouse light up
-        let start = ui.cursor().min;
-        let over = ui.ctx().pointer_hover_pos().filter(|p| (start.y..start.y + 32.0).contains(&p.y) && p.x >= start.x).map(|p| ((p.x - start.x) / 34.0) as u8 + 1).filter(|n| *n <= 5);
-        for n in LEVELS {
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), Sense::click());
-            let color = match over {
-                Some(o) if n <= o => pal().gold_bright,
-                None if n <= level => pal().gold,
-                _ => pal().border_bright,
-            };
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "★", FontId::proportional(29.0), color);
-            if resp.on_hover_text(LEVEL_NAMES[n as usize - 1]).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                picked = Some(n);
-            }
-        }
-    });
-    picked
-}
-
 /// A switch: what disturbs the build, and how the app knows.
 fn chip(ui: &mut egui::Ui, name: &str, why: &str, on: bool) -> egui::Response {
     let mut text = egui::text::LayoutJob::default();
@@ -259,7 +233,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let width = (ui.available_width() - 8.0) / 2.0;
-            for (pro, symbol, name, hint) in [(false, "⭐", "Einfach", "Ziel aussuchen, Sterne anklicken, fertig"), (true, "🔧", "Pro", "Jeden Wert und jeden Mod selbst einstellen")] {
+            for (pro, symbol, name, hint) in [(false, "⭐", "Einfach", "Ziel aussuchen, Regler schieben, fertig"), (true, "🔧", "Pro", "Jeden Wert und jeden Mod selbst einstellen")] {
                 if mode_button(ui, symbol, name, hint, c.pro == pro, width).clicked() {
                     c.pro = pro;
                 }
@@ -524,7 +498,7 @@ fn gauge(ui: &mut egui::Ui, c: &Choice, share: f64, boxes: bool) {
     bar.on_hover_text(tip);
 }
 
-/// Simple mode: what to look for, stars, and below them what they ask for.
+/// Simple mode: what to look for, how strict, and below that what the slider asks for.
 fn how_good(ui: &mut egui::Ui, icons: &Icons, c: &mut Choice) {
     if c.kind == Kind::Waystones {
         title(ui, "Was suchst du?");
@@ -545,12 +519,12 @@ fn how_good(ui: &mut egui::Ui, icons: &Icons, c: &mut Choice) {
     }
     let level = c.level();
     let more = |ui: &mut egui::Ui, c: &mut Choice| {
-        if ui.add_enabled(level < *LEVELS.end(), egui::Button::new("➕ Zu viele Treffer")).on_hover_text("Ein Stern mehr").clicked() {
+        if ui.add_enabled(level < *LEVELS.end(), egui::Button::new("➕ Zu viele Treffer")).on_hover_text("Eine Stufe strenger").clicked() {
             c.set_level(level + 1);
         }
     };
     let fewer = |ui: &mut egui::Ui, c: &mut Choice| {
-        if ui.add_enabled(level > *LEVELS.start(), egui::Button::new("➖ Zu wenig Treffer")).on_hover_text("Ein Stern weniger").clicked() {
+        if ui.add_enabled(level > *LEVELS.start(), egui::Button::new("➖ Zu wenig Treffer")).on_hover_text("Eine Stufe lockerer").clicked() {
             c.set_level(level - 1);
         }
     };
@@ -561,9 +535,9 @@ fn how_good(ui: &mut egui::Ui, icons: &Icons, c: &mut Choice) {
             title(ui, "Wie gut soll es sein?");
             ui.add_space(6.0);
         }
-        if let Some(n) = stars(ui, level) {
-            c.set_level(n);
-        }
+        let mut picked = level;
+        theme::slider(ui, egui::Slider::new(&mut picked, LEVELS).show_value(false));
+        c.set_level(picked);
         ui.label(RichText::new(LEVEL_NAMES[c.level() as usize - 1]).color(pal().gold_bright).strong());
         if roomy {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -598,14 +572,47 @@ fn how_good(ui: &mut egui::Ui, icons: &Icons, c: &mut Choice) {
                 ui.selectable_value(&mut c.min_tier, Some(t), name(t));
             }
         });
+        revives_box(ui, c);
         for (i, v) in c.minimum().all().into_iter().enumerate().filter(|(_, v)| *v > 0) {
             badge(ui, format!("{} {v} %+ {}", VALUE_SYMBOLS[i], VALUES[i].0));
         }
-        if c.needs_no_revives() {
-            badge(ui, "💔 0 Revives".into());
+        if c.revives() == Some(0) {
             ui.label(RichText::new("⚠ Ein Tod und die Map ist weg").color(BAD));
         }
     });
+}
+
+/// Simple mode: how many revives are left, by itself or by hand.
+fn revives_box(ui: &mut egui::Ui, c: &mut Choice) {
+    let name = |r: Option<u8>| match r {
+        None => "❤ Revives egal".to_string(),
+        Some(0) => "💔 0 Revives".to_string(),
+        Some(5) => "❤ 5 Revives".to_string(),
+        Some(r) => format!("❤ {r}+ Revives"),
+    };
+    let auto = Choice { min_revives: None, ..c.clone() }.revives();
+    let list = egui::ComboBox::from_id_salt("regex_simple_revives").width(126.0).selected_text(name(c.revives())).show_ui(ui, |ui| {
+        ui.selectable_value(&mut c.min_revives, None, format!("automatisch ({})", name(auto)));
+        ui.selectable_value(&mut c.min_revives, Some(Revives::Any), name(None));
+        ui.selectable_value(&mut c.min_revives, Some(Revives::None), name(Some(0)));
+        for n in 1..=5 {
+            ui.selectable_value(&mut c.min_revives, Some(Revives::AtLeast(n)), name(Some(n)));
+        }
+    });
+    list.response.on_hover_ui(revives_tip);
+}
+
+fn revives_tip(ui: &mut egui::Ui) {
+    ui.set_max_width(340.0);
+    ui.label(RichText::new("Weniger Revives = mehr Mods = bessere Beute").color(pal().gold).strong());
+    egui::Grid::new("revives_tip").num_columns(2).spacing([18.0, 2.0]).show(ui, |ui| {
+        for (r, mods) in [("💔 0", "6 oder mehr Mods, am meisten Beute"), ("❤ 1", "5 Mods"), ("❤ 2", "4 Mods"), ("❤ 3", "3 Mods"), ("❤ 4", "2 Mods"), ("❤ 5", "0 oder 1 Mod, am sichersten")] {
+            ui.label(r);
+            ui.label(theme::dim(mods));
+            ui.end_row();
+        }
+    });
+    ui.label(theme::dim("Bei 0 Revives ist die Map nach einem Tod verloren.").small());
 }
 
 /// Two cards side by side, equally high.
@@ -677,7 +684,13 @@ fn build_chip(ui: &mut egui::Ui, c: &mut Choice, s: &Switch, why: &str) {
 fn value_row(ui: &mut egui::Ui, name: &str, hint: &str, v: &mut u32, max: u32, show: impl Fn(u32) -> String) {
     ui.label(name).on_hover_text(hint);
     // nothing left to choose: the other settings rule this value out
-    ui.add_enabled_ui(max > 0, |ui| theme::slider(ui, egui::Slider::new(v, 0..=max.max(1)).show_value(false)));
+    if max > 0 {
+        theme::slider(ui, egui::Slider::new(v, 0..=max).show_value(false));
+    } else {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(170.0, 18.0), Sense::hover());
+        let rail = egui::Rect::from_center_size(rect.center(), egui::vec2(rect.width(), 5.0));
+        ui.painter().rect_filled(rail, 2.5, pal().border.gamma_multiply(0.6));
+    }
     let text = if max == 0 { theme::dim("nicht möglich") } else if *v == 0 { theme::dim("egal") } else { RichText::new(show(*v)).color(pal().gold_bright).strong() };
     // always as wide as the longest text, so nothing beside it moves
     ui.allocate_ui_with_layout(egui::vec2(96.0, 18.0), Layout::left_to_right(Align::Center), |ui| {
@@ -720,7 +733,7 @@ fn stone_values(ui: &mut egui::Ui, c: &mut Choice, limits: [u32; 5]) {
             ui.label(RichText::new(text).color(pal().gold_bright).strong());
             ui.end_row();
 
-            ui.label("❤ Revives").on_hover_text("0 Revives haben Waystones mit 6 oder mehr Mods: am meisten Beute, aber stirbst du einmal, ist die Map verloren.");
+            ui.label("❤ Revives").on_hover_ui(revives_tip);
             let name = |r: Option<u8>| match r {
                 None => "egal".to_string(),
                 Some(0) => "genau 0 (6+ Mods)".to_string(),
@@ -795,7 +808,7 @@ fn explain(ui: &mut egui::Ui, c: &Choice, b: &Built) {
     }
     // without mods on them these items are found although nobody knows what is on them
     let any = match (c.pro, c.kind) {
-        (false, Kind::Waystones) => c.level() <= 2,
+        (false, Kind::Waystones) => c.level() <= 2 && c.revives().is_none(),
         (true, Kind::Waystones) => c.stone.min == Default::default() && c.stone.revives.is_none(),
         (_, Kind::Tablets) => b.mods.is_empty(),
     };

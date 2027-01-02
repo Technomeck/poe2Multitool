@@ -470,6 +470,8 @@ pub struct Choice {
     pub tablet_level: u8,
     /// lowest waystone tier; None = what the level says
     pub min_tier: Option<u8>,
+    /// revives by hand; None = what the level says
+    pub min_revives: Option<Revives>,
     /// switches that are on (`key`)
     pub switches: BTreeSet<String>,
     /// mods ticked or unticked by hand (`key`)
@@ -480,6 +482,15 @@ pub struct Choice {
     pub pro: bool,
     pub stone: ProStone,
     pub tablet: ProTablet,
+}
+
+/// Revives left on a waystone: fewer of them mean more mods and so better loot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Revives {
+    Any,
+    /// 6 or more mods
+    None,
+    AtLeast(u8),
 }
 
 /// Dangerous mods give the better loot, so at first only the annoying ones are hidden.
@@ -543,7 +554,7 @@ pub const USES: u32 = 10;
 
 impl Default for Choice {
     fn default() -> Self {
-        Self { kind: Kind::Waystones, mechanic: "abyss".into(), goal: "allround".into(), waystone_level: 3, tablet_level: 3, min_tier: None, switches: Default::default(), mods: Default::default(), hide: Hide::default(), pro: false, stone: Default::default(), tablet: Default::default() }
+        Self { kind: Kind::Waystones, mechanic: "abyss".into(), goal: "allround".into(), waystone_level: 3, tablet_level: 3, min_tier: None, min_revives: None, switches: Default::default(), mods: Default::default(), hide: Hide::default(), pro: false, stone: Default::default(), tablet: Default::default() }
     }
 }
 
@@ -712,22 +723,42 @@ impl Choice {
         if self.pro {
             return self.stone.min;
         }
+        if self.waystone_level <= 2 {
+            return Gives::default();
+        }
         let goals = &DATA.waystones.goals;
         let goal = goals.iter().find(|g| g.id == self.goal).unwrap_or(&goals[0]);
-        match self.waystone_level {
-            0..=2 => Gives::default(),
-            l => goal.levels[(l as usize - 3).min(2)],
+        let mut min = goal.levels[(self.waystone_level as usize - 3).min(2)];
+        // the goals are made for 6 mods: more revives mean fewer mods, and these give less
+        let mods = full(self) as u32;
+        (0..VALUES.len()).for_each(|i| min.set(i, (min.all()[i] * mods).div_ceil(6)));
+        // and every mod gives only one of these, besides the drop chance
+        if [min.rarity, min.pack, min.monsters].iter().filter(|v| **v > 0).count() > mods as usize {
+            min.pack = 0;
         }
+        if min.rarity > 0 && min.monsters > 0 && mods < 2 {
+            min.monsters = 0;
+        }
+        min
     }
 
-    pub fn needs_no_revives(&self) -> bool {
-        if self.pro { self.stone.revives == Some(0) } else { self.waystone_level >= 5 }
+    /// None = any.
+    pub fn revives(&self) -> Option<u8> {
+        if self.pro {
+            return self.stone.revives;
+        }
+        match self.min_revives {
+            None => (self.waystone_level >= 5).then_some(0),
+            Some(Revives::Any) => None,
+            Some(Revives::None) => Some(0),
+            Some(Revives::AtLeast(n)) => Some(n),
+        }
     }
 
     /// Conditions of a waystone besides the mods. `short`: as few characters as possible.
     fn conditions(&self, short: bool) -> Vec<String> {
         let min = self.minimum();
-        let (tier, revives) = if self.pro { (self.stone.tier, self.stone.revives) } else { (self.tier(), self.needs_no_revives().then_some(0)) };
+        let (tier, revives) = (if self.pro { self.stone.tier } else { self.tier() }, self.revives());
         let mut out = Vec::new();
         match tier.min(MAX_TIER) {
             0 | 1 => {}
@@ -839,7 +870,7 @@ pub fn bad(c: &Choice) -> Option<(String, f64)> {
 
 /// Mods a full waystone has: every one from the second on costs a revive, with 6 none is left.
 pub fn full(c: &Choice) -> usize {
-    6 - c.stone.revives.filter(|_| c.pro).unwrap_or(0).min(5) as usize
+    6 - c.revives().unwrap_or(0).min(5) as usize
 }
 
 /// How many of 100 random full waystones with a high enough tier the choice leaves over. All mods are
@@ -1213,6 +1244,7 @@ mod tests {
         let mut c = if rng.below(2) == 0 { waystone(1) } else { tablet(rng.pick(&mechanics), 1) };
         c.min_tier = [None, Some(1 + rng.below(16) as u8)][rng.below(2)];
         c.goal = rng.pick(&DATA.waystones.goals).id.clone();
+        c.min_revives = [None, Some(Revives::Any), Some(Revives::None), Some(Revives::AtLeast(1 + rng.below(5) as u8))][rng.below(4)];
         c.switches = c.switches().iter().filter(|_| rng.below(4) == 0).map(|s| c.switch_key(&s.id)).collect();
         c.hide = hide(rng.below(8));
         let some = 1 + rng.below(12);
@@ -1269,7 +1301,7 @@ mod tests {
             Kind::Waystones => {
                 number(text, "Waystone (Tier").unwrap() >= c.tier() as u32
                     && VALUES.iter().zip(c.minimum().all()).all(|((name, ..), min)| number(text, &format!("{name}:")).unwrap_or(0) >= min)
-                    && (c.waystone_level < 5 || number(text, "Revives") == Some(0))
+                    && c.revives().map_or(true, |r| if r == 0 { number(text, "Revives") == Some(0) } else { number(text, "Revives") >= Some(r as u32) })
                     && !b.mods.iter().any(has)
             }
             Kind::Tablets => c.tablet_level == 1 || b.mods.iter().any(has) && (c.tablet_level < 5 || mods.iter().any(|m| m.id == c.mechanic().unwrap().rarity)),
@@ -1499,6 +1531,31 @@ mod tests {
         }
         // only the annoying ones: 16*15*14 of 18*17*16 sets of suffixes have none of the two
         assert!((bad(&waystone(5)).unwrap().1 - 100.0 * (1.0 - 3360.0 / 4896.0)).abs() < 0.01);
+    }
+
+    /// Whatever the revives: every goal leaves something over, and more mods never ask for less.
+    #[test]
+    fn revives_by_hand() {
+        for g in &DATA.waystones.goals {
+            for level in LEVELS {
+                let mut last = [u32::MAX; 5];
+                for n in 0..=5 {
+                    let c = Choice { goal: g.id.clone(), min_revives: Some(if n == 0 { Revives::None } else { Revives::AtLeast(n) }), ..waystone(level) };
+                    assert_eq!((c.revives(), full(&c)), (Some(n), 6 - n as usize));
+                    assert!(share(&c) > 0.0, "{} level {level}, {n} revives: {:?}", g.id, c.minimum());
+                    let min = c.minimum().all();
+                    assert!(min.iter().zip(last).all(|(a, b)| *a <= b));
+                    last = min;
+                    let t = |r: u8| format!("Waystone (Tier 16)\nRevives Available: {r}\nItem Rarity: +99%\nPack Size: +99%\nMonster Rarity: +99%\nWaystone Drop Chance: +199%");
+                    let s = Search::new(&build(&c).unwrap().regex);
+                    (0..=5).for_each(|r| assert_eq!(s.finds(&t(r)), if n == 0 { r == 0 } else { r >= n }, "{n} {r}"));
+                }
+            }
+        }
+        // automatic: only the best ones need 0 revives
+        assert_eq!(LEVELS.map(|l| waystone(l).revives()).collect::<Vec<_>>(), [None, None, None, None, Some(0)]);
+        let any = Choice { min_revives: Some(Revives::Any), ..waystone(5) };
+        assert_eq!((any.revives(), any.minimum()), (None, waystone(5).minimum()));
     }
 
     #[test]
