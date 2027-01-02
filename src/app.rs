@@ -18,6 +18,7 @@ use std::cell::RefCell;
 mod build_page;
 mod expedition_page;
 mod maps_page;
+mod regex_page;
 mod runes_page;
 mod splash;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -47,6 +48,7 @@ enum Page {
     Ritual,
     Runes,
     Essences,
+    Regex,
     Expedition,
     Reveal,
     Instill,
@@ -62,7 +64,7 @@ const NAV_MAX: f32 = 340.0;
 
 const NAV: &[(&str, &[Page])] = &[
     ("", &[Page::Overview]),
-    ("HANDEL", &[Page::Price, Page::Economy, Page::Essences]),
+    ("HANDEL", &[Page::Price, Page::Economy, Page::Essences, Page::Regex]),
     ("EXPEDITION", &[Page::Runes, Page::Expedition]),
     ("RITUAL", &[Page::Ritual]),
     ("ABYSS", &[Page::Reveal]),
@@ -83,6 +85,7 @@ impl Page {
             Page::Reveal => View::Reveal.title(),
             Page::Instill => View::Instill.title(),
             Page::Essences => View::Essences.title(),
+            Page::Regex => "Regex-Ersteller",
             Page::Builds => "Build-Vergleich",
             Page::Maps => "Map-Tracker",
             Page::Settings => "Einstellungen",
@@ -101,7 +104,7 @@ impl Page {
             Page::Instill => "Concentrated Liquid Isolation",
             Page::Essences => "Chaos Orb",
             Page::Builds => "Uncut Skill Gem (Level 20)",
-            Page::Overview | Page::Maps | Page::Settings => return None,
+            Page::Overview | Page::Regex | Page::Maps | Page::Settings => return None,
         })
     }
 }
@@ -155,6 +158,8 @@ struct PriceState {
     searched: Option<serde_json::Value>,
     /// non-uniques: search the exact base type instead of the item category
     exact_base: bool,
+    /// search corrupted items, others, or (None) both
+    corrupted: Option<bool>,
 }
 
 impl PriceState {
@@ -222,6 +227,7 @@ pub struct App {
     maps: crate::maptracker::Tracker,
     /// days shown by the map tracker
     map_range: i64,
+    regex_page: regex_page::RegexPage,
     search_instill: String,
     instill_by_emotion: bool,
     instill_pick: [Option<u8>; 3],
@@ -337,6 +343,7 @@ impl App {
             builds: Default::default(),
             maps: Default::default(),
             map_range: 30,
+            regex_page: Default::default(),
             search_instill: String::new(),
             instill_by_emotion: false,
             instill_pick: [None; 3],
@@ -379,6 +386,7 @@ impl App {
                     self.price = Some(PriceState {
                         id,
                         equip: trade::build_equip_filters(&item, trade::DEFAULT_MARGIN),
+                        corrupted: Some(item.corrupted),
                         item: *item,
                         filters: Vec::new(),
                         filters_ready: stackable,
@@ -494,7 +502,7 @@ impl App {
         let req = self.next_trade_req;
         p.trade_req = req;
         p.trade = TradeState::Loading;
-        let query = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base);
+        let query = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base, p.corrupted);
         p.searched = Some(query.clone());
         let item = p.item.clone();
         let league = self.sh.settings.read().unwrap().league.clone();
@@ -718,9 +726,13 @@ impl App {
         }
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().inner_margin(egui::Margin::same(18)))
+            // the scroll bar stands in the right margin instead of on top of the page
+            .frame(egui::Frame::new().inner_margin(egui::Margin { right: 4, ..egui::Margin::same(18) }))
             .show_inside(ui, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.page {
+                if self.page == Page::Regex {
+                    self.regex_bar(ui);
+                }
+                page_scroll(ui, |ui| match self.page {
                     Page::Overview => self.page_overview(ui),
                     Page::Price => self.page_price(ui),
                     Page::Economy => self.page_economy(ui),
@@ -750,6 +762,7 @@ impl App {
                     }
                     Page::Builds => self.page_builds(ui),
                     Page::Maps => self.page_maps(ui),
+                    Page::Regex => self.page_regex(ui),
                     Page::Settings => self.page_settings(ui),
                 });
             });
@@ -1044,6 +1057,7 @@ impl App {
         match url {
             Some(url) if self.icons.get(ui.ctx(), &url).is_some() => self.icons.paint(ui, &url, rect),
             _ if page == Page::Maps => clock_icon(ui.painter(), rect, color),
+            _ if page == Page::Regex => lens_icon(ui.painter(), rect, color),
             _ if page == Page::Settings => {
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "⚙", egui::FontId::proportional(17.0), color);
             }
@@ -1054,8 +1068,8 @@ impl App {
 
     fn ui_overlay(&mut self, ui: &mut egui::Ui, view: View) {
         self.title_bar(ui, view.title(), true);
-        egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match view {
+        egui::Frame::new().inner_margin(egui::Margin { right: 0, ..egui::Margin::same(12) }).show(ui, |ui| {
+            page_scroll(ui, |ui| match view {
                 View::PriceCheck => self.body_price(ui),
                 View::Ritual => self.body_ritual(ui),
                 View::Runes => self.body_runes(ui),
@@ -1672,6 +1686,7 @@ impl App {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.small_button("Reset").clicked() {
                         p.margin = trade::DEFAULT_MARGIN;
+                        p.corrupted = Some(p.item.corrupted);
                         trade::apply_margin(&mut p.filters, &mut p.equip, p.margin);
                     }
                     ui.vertical(|ui| {
@@ -1704,6 +1719,8 @@ impl App {
                     type_row(ui, stripe, &mut p.exact_base, &text, &hover);
                 }
             }
+            stripe = !stripe;
+            corrupted_row(ui, stripe, &mut p.corrupted);
             for f in &mut p.equip {
                 stripe = !stripe;
                 let text = format!("{}: {}", f.label, fmt_amount(f.value));
@@ -1767,7 +1784,7 @@ impl App {
                 do_search = true;
             }
             if ui.button("Trade öffnen").on_hover_text("Öffnet die Trade-Seite mit genau diesen Filtern").clicked() {
-                let q = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base);
+                let q = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base, p.corrupted);
                 let url = match &p.trade {
                     TradeState::Done(r) if !r.search_id.is_empty() && p.searched.as_ref() == Some(&q) => trade::trade_url(&league, &r.search_id),
                     _ => trade::query_link(&league, &q),
@@ -2811,6 +2828,17 @@ fn color_rows(ui: &mut egui::Ui, p: &mut Palette, personal: &mut Option<Palette>
     }
 }
 
+/// Scrolls a whole page; its bar stands in the right margin (`SCROLL_BAR`) instead of on top of the content.
+fn page_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let inner = std::mem::take(&mut ui.spacing_mut().scroll.floating_allocated_width);
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        // always the same width, so nothing moves when the bar appears
+        ui.set_max_width(ui.available_width() - theme::SCROLL_BAR);
+        ui.spacing_mut().scroll.floating_allocated_width = inner;
+        add(ui);
+    });
+}
+
 fn page_header(ui: &mut egui::Ui, title: &str, hotkey: &str, text: &str) {
     ui.horizontal(|ui| {
         ui.label(theme::gold_heading(title));
@@ -2881,6 +2909,14 @@ fn clock_icon(p: &egui::Painter, rect: egui::Rect, color: Color32) {
     p.line_segment([c, c + egui::vec2(0.0, -r * 0.7)], st);
     p.line_segment([c, c + egui::vec2(r * 0.5, r * 0.15)], st);
     p.line_segment([c + egui::vec2(-r * 0.35, -r - 2.5), c + egui::vec2(r * 0.35, -r - 2.5)], st);
+}
+
+/// A small magnifying glass (regex builder).
+fn lens_icon(p: &egui::Painter, rect: egui::Rect, color: Color32) {
+    let c = rect.center() - egui::vec2(1.5, 1.5);
+    let r = rect.width() * 0.27;
+    p.circle_stroke(c, r, Stroke::new(1.6_f32, color));
+    p.line_segment([c + egui::vec2(r * 0.75, r * 0.75), c + egui::vec2(r * 1.9, r * 1.9)], Stroke::new(2.2_f32, color));
 }
 
 /// Group heading in the menu: spaced gold capitals.
@@ -3212,6 +3248,27 @@ fn type_row(ui: &mut egui::Ui, stripe: bool, exact: &mut bool, text: &str, hover
     });
 }
 
+/// Corrupted items only, others only, or both.
+fn corrupted_row(ui: &mut egui::Ui, stripe: bool, corrupted: &mut Option<bool>) {
+    let fill = if stripe { Color32::from_rgba_unmultiplied(255, 255, 255, 6) } else { Color32::TRANSPARENT };
+    egui::Frame::new().fill(fill).corner_radius(3.0).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.set_min_height(22.0);
+            let (tag, _) = ui.allocate_exact_size(egui::vec2(68.0, 22.0), Sense::hover());
+            ui.painter().text(tag.right_center() - egui::vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, "Zustand", egui::FontId::proportional(10.5), pal().text_dim);
+            ui.label(RichText::new("Corrupted").color(if *corrupted == Some(true) { BAD } else { pal().text }).size(12.0));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for (c, name, hint) in [(None, "egal", "Beides suchen"), (Some(false), "nein", "Nur Items, die nicht corrupted sind"), (Some(true), "ja", "Nur corrupted Items")] {
+                    if ui.selectable_label(*corrupted == c, RichText::new(name).size(12.0)).on_hover_text(hint).clicked() {
+                        *corrupted = c;
+                    }
+                }
+            });
+        });
+    });
+}
+
 fn mod_kind_label(kind: item::ModKind, affix: Option<&'static str>, unique: bool) -> (&'static str, Color32) {
     use item::ModKind::*;
     match kind {
@@ -3222,6 +3279,7 @@ fn mod_kind_label(kind: item::ModKind, affix: Option<&'static str>, unique: bool
         Desecrated => ("Desecr.", DESECRATED),
         Fractured => ("Fractured", Color32::from_rgb(200, 170, 110)),
         Crafted => ("Crafted", Color32::from_rgb(180, 220, 255)),
+        Skill => ("Skill", GEM),
         Explicit if unique => ("Unique", UNIQUE),
         Explicit => ("Mod", pal().text_dim),
     }

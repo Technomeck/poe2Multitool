@@ -85,6 +85,8 @@ pub struct Settings {
     pub nav_width: f32,
     /// The game's log file (logs\Client.txt), found automatically.
     pub game_log: String,
+    /// Regex builder: the last selection.
+    pub regex: crate::regex::Choice,
     pub colors: crate::theme::Palette,
     /// The user's own colours, kept while a preset is in use.
     pub personal_colors: Option<crate::theme::Palette>,
@@ -109,6 +111,7 @@ impl Default for Settings {
             overlay_scale: 1.0,
             nav_width: 196.0,
             game_log: String::new(),
+            regex: Default::default(),
             colors: Default::default(),
             personal_colors: None,
             debug_captures: false,

@@ -295,8 +295,8 @@ pub fn search_prio(league: &str, query: Value, eco: Option<&EconomyData>, prio: 
     search_body(league, body, eco, prio)
 }
 
-/// The trade query for an item with the selected filters.
-pub fn build_query(it: &Item, filters: &[StatFilter], equip: &[EquipFilter], status: &str, exact_base: bool) -> Value {
+/// The trade query for an item with the selected filters. `corrupted`: None = either.
+pub fn build_query(it: &Item, filters: &[StatFilter], equip: &[EquipFilter], status: &str, exact_base: bool, corrupted: Option<bool>) -> Value {
     let mut query = json!({
         "status": { "option": status },
         "stats": [{
@@ -330,8 +330,8 @@ pub fn build_query(it: &Item, filters: &[StatFilter], equip: &[EquipFilter], sta
         },
     }
     let mut misc = serde_json::Map::new();
-    if it.rarity != Rarity::Currency {
-        misc.insert("corrupted".into(), json!({ "option": if it.corrupted { "true" } else { "false" } }));
+    if let Some(c) = corrupted.filter(|_| it.rarity != Rarity::Currency) {
+        misc.insert("corrupted".into(), json!({ "option": if c { "true" } else { "false" } }));
     }
     if let Some(lvl) = it.gem_level {
         misc.insert("gem_level".into(), json!({ "min": lvl }));
@@ -567,9 +567,43 @@ mod tests {
         println!("filters: {filters:#?}");
         assert!(filters.len() >= 2, "stat mapping failed");
         let league = std::env::var("LEAGUE").unwrap_or("Standard".into());
-        let r = search(&league, build_query(&it, &filters, &[], "online", false), None).expect("search failed");
+        let r = search(&league, build_query(&it, &filters, &[], "online", false, Some(false)), None).expect("search failed");
         println!("total {} listings {} first {:?}", r.total, r.listings.len(), r.listings.first());
         assert!(!r.search_id.is_empty());
+    }
+
+    #[test]
+    fn corrupted_is_a_choice() {
+        let it = crate::item::parse("Item Class: Rings\nRarity: Rare\nTest Loop\nRuby Ring\n--------\nItem Level: 56\n--------\nCorrupted").unwrap();
+        let option = |c| build_query(&it, &[], &[], "securable", false, c)["filters"]["misc_filters"]["filters"]["corrupted"]["option"].clone();
+        assert_eq!((option(Some(true)), option(Some(false)), option(None)), (json!("true"), json!("false"), Value::Null));
+    }
+
+    /// LEAGUE=... cargo test live_skill -- --ignored --nocapture (4 searches)
+    #[test]
+    #[ignore]
+    fn live_skill() {
+        let t = "Item Class: Gloves\nRarity: Unique\nBlueflame Bracers\nGoldcast Cuffs\n--------\nItem Level: 81\n--------\n20% increased Magnitude of Damaging Ailments you inflict (rune)\n--------\nGrants Skill: Level 19 Frostflame\n--------\n+30(20-30)% to Cold Resistance";
+        let it = item::parse(t).unwrap();
+        let mut filters = build_filters(&it, DEFAULT_MARGIN);
+        filters.iter().for_each(|f| println!("{:?} {} min {:?}", f.kind, f.id, f.min));
+        let league = std::env::var("LEAGUE").unwrap();
+        let mut total = |kind: Option<item::ModKind>, min: Option<f64>| {
+            for f in &mut filters {
+                f.enabled = Some(f.kind) == kind;
+                f.min = min;
+            }
+            std::thread::sleep(Duration::from_secs(6));
+            let mut q = build_query(&it, &filters, &[], "securable", false, None);
+            q.as_object_mut().unwrap().remove("type");
+            search(&league, q, None).expect("search failed").total
+        };
+        let all = total(None, None);
+        let high = total(Some(item::ModKind::Skill), Some(19.0));
+        let too_high = total(Some(item::ModKind::Skill), Some(40.0));
+        let rune = total(Some(item::ModKind::Rune), Some(1.0));
+        println!("all {all}, level 19+ {high}, level 40+ {too_high}, with the rune {rune}");
+        assert!(high > 0 && high < all && too_high == 0);
     }
 
     #[test]
@@ -596,11 +630,11 @@ mod tests {
     fn rare_ring_searches_category() {
         let text = "Item Class: Rings\nRarity: Normal\nRuby Ring\n--------\nItem Level: 56\n--------\n+21(20-30)% to Fire Resistance (implicit)";
         let it = crate::item::parse(text).unwrap();
-        let q = build_query(&it, &[], &[], "securable", false);
+        let q = build_query(&it, &[], &[], "securable", false, Some(false));
         assert_eq!(q["filters"]["type_filters"]["filters"]["category"]["option"], "accessory.ring");
         assert!(q.get("type").is_none() && q.get("name").is_none());
         assert!(q["filters"]["misc_filters"]["filters"].get("ilvl").is_none());
-        let q = build_query(&it, &[], &[], "securable", true);
+        let q = build_query(&it, &[], &[], "securable", true, Some(false));
         assert_eq!(q["type"], "Ruby Ring");
         assert!(q["filters"].get("type_filters").is_none());
     }
@@ -639,7 +673,7 @@ mod tests {
         println!("equip: {equip:#?}");
         assert!(equip.iter().any(|f| f.key == "dps" && f.enabled));
         let league = std::env::var("LEAGUE").unwrap_or("Standard".into());
-        let q = build_query(&it, &[], &equip, "securable", false);
+        let q = build_query(&it, &[], &equip, "securable", false, Some(false));
         println!("{}", query_link(&league, &q));
         let r = search(&league, q, None).expect("search failed");
         println!("total {} listings {}", r.total, r.listings.len());

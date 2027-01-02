@@ -312,12 +312,16 @@ pub fn apply_palette(ctx: &egui::Context, palette: Palette) {
     ctx.set_visuals(v);
 }
 
+/// Room for a scroll bar, so it never covers the content.
+pub const SCROLL_BAR: f32 = 14.0;
+
 pub fn apply(ctx: &egui::Context, scale: f32, palette: Palette) {
     apply_palette(ctx, palette);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
         s.spacing.button_padding = egui::vec2(10.0, 4.0);
         s.spacing.interact_size.y = 24.0;
+        s.spacing.scroll.floating_allocated_width = SCROLL_BAR;
         s.interaction.tooltip_delay = 0.25;
         // no fade animations: fewer repaints on weak hardware
         s.animation_time = 0.0;

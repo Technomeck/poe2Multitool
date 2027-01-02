@@ -55,3 +55,6 @@ strip = true
 
 [profile.dev.package."*"]
 opt-level = 2
+
+[dev-dependencies]
+regex = "1"
