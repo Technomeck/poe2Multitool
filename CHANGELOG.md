@@ -3,6 +3,28 @@
 Neueste Version oben. Der Abschnitt einer Version wird beim Release automatisch zur
 Beschreibung auf GitHub und erscheint in der App im Update-Dialog unter „Was ist neu“.
 
+## 0.1.10 – 2027-01-02
+
+Neu ist der Regex-Ersteller: Er schreibt dir den Suchtext, mit dem in deiner Truhe genau die Waystones und Tablets leuchten, die du haben willst. Dazu gibt es neue Filter im Preis-Check.
+
+### Neu: Regex-Ersteller für Waystones und Tablets
+- Auswählen, kopieren und in der Truhe ins Suchfeld einfügen (Ctrl+F, Ctrl+V). Funktioniert mit dem englischen Spielclient
+- „Was suchst du?“: Allrounder, Item Rarity, Pack Size, Monster Rarity oder Drop Chance. Ein Regler bestimmt, wie streng gesucht wird
+- „Was soll weg?“: nervige Mods wie Temporal Chains ausblenden, auf Wunsch auch gefährliche Mods („Ich sterbe zu oft“) und zähe Monster
+- Tablets für Abyss, Breach, Ritual, Delirium, Expedition, Temple, Irradiated, Overseer oder alle zusammen
+- „Schlechte finden“ lässt die Waystones mit den ausgeblendeten Mods leuchten, praktisch zum Aussortieren
+- Die App schätzt, wie viele von 100 Waystones noch passen, damit du nicht zu streng suchst
+- „Mein Build“: Path-of-Building-Code von poe.ninja einfügen, und die App schlägt vor, welche Mods deinen Build stören
+- „Pro“: eigene Regler für jeden Wert, dazu Tier, Revives, Corrupted und einzelne Mods
+
+### Preis-Check (Ctrl+E)
+- Gibt ein Item einen Skill (z. B. „Grants Skill: Level 19 Frostflame“), kannst du jetzt nach dem Skill und seinem Level filtern
+- Neuer Filter für Corrupted: ja, nein oder egal
+
+### Korrigiert
+- Die Scrollleiste verdeckt nichts mehr, z. B. die Tier-Spalte im Preis-Check
+- Mods von Runen werden auf der Trade-Seite jetzt wirklich als Runen gesucht
+
 ## 0.1.9 – 2026-12-29
 
 Kleines Update für den Stash-Ninja: Er bewertet jetzt auch dein Inventar und kennt mehr Truhen-Tabs. Dazu haben die Items aus dem Conquerors-Tab der Currency Exchange endlich Preise.
