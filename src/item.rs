@@ -20,19 +20,23 @@ pub enum ModKind {
     Desecrated,
     Fractured,
     Crafted,
+    /// "Grants Skill: Level 19 Frostflame"
+    Skill,
 }
 
 impl ModKind {
-    /// Prefix used by the trade API stat ids ("explicit.stat_123").
+    /// Group of the trade site's stat list.
     pub fn trade_prefix(self) -> &'static str {
         match self {
             ModKind::Explicit => "explicit",
             ModKind::Implicit => "implicit",
-            ModKind::Rune => "rune",
+            // the ids in it still begin with "rune."
+            ModKind::Rune => "augment",
             ModKind::Enchant => "enchant",
             ModKind::Desecrated => "desecrated",
             ModKind::Fractured => "fractured",
             ModKind::Crafted => "explicit",
+            ModKind::Skill => "skill",
         }
     }
 }
@@ -253,6 +257,9 @@ pub fn parse(text: &str) -> Option<Item> {
                 section_is_mods = false;
             } else if section_is_mods && looks_like_mod(line) {
                 let (display, mut kind) = strip_mod_suffix(line);
+                if display.starts_with("Grants Skill: ") {
+                    kind = ModKind::Skill;
+                }
                 let clean = strip_ranges(&display);
                 // the header line ("{ Implicit Modifier }") is a header for the whole block
                 let (affix, tier, implicit) = match &pending_meta {
@@ -479,6 +486,17 @@ Corrupted";
         assert_eq!(it.mods[1].affix, Some("Prefix"));
         assert_eq!(it.mods[2].affix, Some("Suffix"));
         assert_eq!(it.mods[2].tier, Some(6));
+    }
+
+    #[test]
+    fn skill_granted_by_a_unique() {
+        let t = "Item Class: Gloves\nRarity: Unique\nBlueflame Bracers\nRunemastered Goldcast Cuffs\n--------\nQuality: +20% (augmented)\nArmour: 228 (augmented)\nEnergy Shield: 65 (augmented)\nRunic Ward: 44\n--------\nRequires: Level 55, 38 Str, 38 Int\n--------\nSockets: S\n--------\nItem Level: 81\n--------\n20% increased Magnitude of Damaging Ailments you inflict (rune)\n--------\nGrants Skill: Level 19 Frostflame\n--------\n{ Unique Modifier — Armour, Energy Shield }\n147(120-160)% increased Armour and Energy Shield\n{ Unique Modifier — Elemental, Cold, Resistance }\n+30(20-30)% to Cold Resistance\n--------\nThe secret was lost with its maker.";
+        let it = parse(t).unwrap();
+        let skill: Vec<&Mod> = it.mods.iter().filter(|m| m.kind == ModKind::Skill).collect();
+        assert_eq!((skill.len(), skill[0].values.as_slice()), (1, &[19.0][..]));
+        assert_eq!(template(&skill[0].text), "Grants Skill: Level # Frostflame");
+        assert_eq!(it.mods[0].kind, ModKind::Rune);
+        assert!(it.mods.iter().filter(|m| m.kind == ModKind::Explicit).count() >= 2);
     }
 
     #[test]

@@ -158,6 +158,8 @@ struct PriceState {
     searched: Option<serde_json::Value>,
     /// non-uniques: search the exact base type instead of the item category
     exact_base: bool,
+    /// search corrupted items, others, or (None) both
+    corrupted: Option<bool>,
 }
 
 impl PriceState {
@@ -384,6 +386,7 @@ impl App {
                     self.price = Some(PriceState {
                         id,
                         equip: trade::build_equip_filters(&item, trade::DEFAULT_MARGIN),
+                        corrupted: Some(item.corrupted),
                         item: *item,
                         filters: Vec::new(),
                         filters_ready: stackable,
@@ -499,7 +502,7 @@ impl App {
         let req = self.next_trade_req;
         p.trade_req = req;
         p.trade = TradeState::Loading;
-        let query = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base);
+        let query = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base, p.corrupted);
         p.searched = Some(query.clone());
         let item = p.item.clone();
         let league = self.sh.settings.read().unwrap().league.clone();
@@ -1683,6 +1686,7 @@ impl App {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.small_button("Reset").clicked() {
                         p.margin = trade::DEFAULT_MARGIN;
+                        p.corrupted = Some(p.item.corrupted);
                         trade::apply_margin(&mut p.filters, &mut p.equip, p.margin);
                     }
                     ui.vertical(|ui| {
@@ -1715,6 +1719,8 @@ impl App {
                     type_row(ui, stripe, &mut p.exact_base, &text, &hover);
                 }
             }
+            stripe = !stripe;
+            corrupted_row(ui, stripe, &mut p.corrupted);
             for f in &mut p.equip {
                 stripe = !stripe;
                 let text = format!("{}: {}", f.label, fmt_amount(f.value));
@@ -1778,7 +1784,7 @@ impl App {
                 do_search = true;
             }
             if ui.button("Trade öffnen").on_hover_text("Öffnet die Trade-Seite mit genau diesen Filtern").clicked() {
-                let q = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base);
+                let q = trade::build_query(&p.item, &p.filters, &p.equip, self.trade_status, p.exact_base, p.corrupted);
                 let url = match &p.trade {
                     TradeState::Done(r) if !r.search_id.is_empty() && p.searched.as_ref() == Some(&q) => trade::trade_url(&league, &r.search_id),
                     _ => trade::query_link(&league, &q),
@@ -2822,12 +2828,6 @@ fn color_rows(ui: &mut egui::Ui, p: &mut Palette, personal: &mut Option<Palette>
     }
 }
 
-fn page_header(ui: &mut egui::Ui, title: &str, hotkey: &str, text: &str) {
-    ui.horizontal(|ui| {
-        ui.label(theme::gold_heading(title));
-        if !hotkey.is_empty() {
-            key_badge(ui, hotkey);
-        }
 /// Scrolls a whole page; its bar stands in the right margin (`SCROLL_BAR`) instead of on top of the content.
 fn page_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let inner = std::mem::take(&mut ui.spacing_mut().scroll.floating_allocated_width);
@@ -2839,6 +2839,12 @@ fn page_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
+fn page_header(ui: &mut egui::Ui, title: &str, hotkey: &str, text: &str) {
+    ui.horizontal(|ui| {
+        ui.label(theme::gold_heading(title));
+        if !hotkey.is_empty() {
+            key_badge(ui, hotkey);
+        }
     });
     ui.label(theme::dim(text));
     ui.add_space(10.0);
@@ -3242,6 +3248,27 @@ fn type_row(ui: &mut egui::Ui, stripe: bool, exact: &mut bool, text: &str, hover
     });
 }
 
+/// Corrupted items only, others only, or both.
+fn corrupted_row(ui: &mut egui::Ui, stripe: bool, corrupted: &mut Option<bool>) {
+    let fill = if stripe { Color32::from_rgba_unmultiplied(255, 255, 255, 6) } else { Color32::TRANSPARENT };
+    egui::Frame::new().fill(fill).corner_radius(3.0).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.set_min_height(22.0);
+            let (tag, _) = ui.allocate_exact_size(egui::vec2(68.0, 22.0), Sense::hover());
+            ui.painter().text(tag.right_center() - egui::vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, "Zustand", egui::FontId::proportional(10.5), pal().text_dim);
+            ui.label(RichText::new("Corrupted").color(if *corrupted == Some(true) { BAD } else { pal().text }).size(12.0));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for (c, name, hint) in [(None, "egal", "Beides suchen"), (Some(false), "nein", "Nur Items, die nicht corrupted sind"), (Some(true), "ja", "Nur corrupted Items")] {
+                    if ui.selectable_label(*corrupted == c, RichText::new(name).size(12.0)).on_hover_text(hint).clicked() {
+                        *corrupted = c;
+                    }
+                }
+            });
+        });
+    });
+}
+
 fn mod_kind_label(kind: item::ModKind, affix: Option<&'static str>, unique: bool) -> (&'static str, Color32) {
     use item::ModKind::*;
     match kind {
@@ -3252,6 +3279,7 @@ fn mod_kind_label(kind: item::ModKind, affix: Option<&'static str>, unique: bool
         Desecrated => ("Desecr.", DESECRATED),
         Fractured => ("Fractured", Color32::from_rgb(200, 170, 110)),
         Crafted => ("Crafted", Color32::from_rgb(180, 220, 255)),
+        Skill => ("Skill", GEM),
         Explicit if unique => ("Unique", UNIQUE),
         Explicit => ("Mod", pal().text_dim),
     }
