@@ -725,6 +725,9 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(egui::Margin::same(18)))
             .show_inside(ui, |ui| {
+                if self.page == Page::Regex {
+                    self.regex_bar(ui);
+                }
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.page {
                     Page::Overview => self.page_overview(ui),
                     Page::Price => self.page_price(ui),

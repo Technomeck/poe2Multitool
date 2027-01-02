@@ -1,8 +1,8 @@
 //! "Regex-Ersteller": a search for the stash (waystones, tablets), simple by strictness or "Pro" value by value.
 
-use super::{arrow, key_badge, App};
+use super::{key_badge, App};
 use crate::icons::Icons;
-use crate::regex::{bad, build, hints, share, Built, Choice, Danger, Group, Kind, Mod, Rating, Reason, Switch, DATA, LEVELS, MAX_LEN, MAX_TIER, USES, VALUES};
+use crate::regex::{bad, build, hints, share, skill_icon, Built, Choice, Danger, Group, Kind, Mod, Rating, Reason, Switch, DATA, LEVELS, MAX_LEN, MAX_TIER, USES, VALUES};
 use crate::theme::{self, *};
 use crate::win;
 use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, RichText, Sense, Stroke};
@@ -25,18 +25,6 @@ pub(super) struct RegexPage {
 enum Copied {
     Good,
     Bad,
-}
-
-/// Symbols of the groups of waystone mods and of the tablet switches.
-fn symbol(id: &str) -> (&'static str, Color32) {
-    match id {
-        "annoying" => ("🐌", Color32::from_rgb(214, 196, 110)),
-        "deaths" => ("💀", BAD),
-        "tough" => ("🛡", Color32::from_rgb(120, 170, 220)),
-        "risk" => ("🔥", Color32::from_rgb(232, 150, 84)),
-        "slow" => ("⏳", Color32::from_rgb(120, 170, 220)),
-        _ => ("🔧", pal().text),
-    }
 }
 
 /// Symbols in the order of `VALUES`.
@@ -101,23 +89,19 @@ fn wanted(c: &Choice) -> String {
                 t => format!("Waystones ab Tier {t}"),
             };
             let mut need: Vec<String> = Vec::new();
+            need.extend(c.minimum().all().iter().zip(VALUES).filter(|(v, _)| **v > 0).map(|(v, (name, ..))| format!("{v} %+ {name}")));
+            if c.needs_no_revives() {
+                need.push("0 Revives".into());
+            }
             if c.pro {
-                let min = c.stone.min.all();
-                need.extend(min.iter().zip(VALUES).filter(|(v, _)| **v > 0).map(|(v, (name, ..))| format!("mindestens {v} % {name}")));
                 match c.stone.revives {
-                    Some(0) => need.push("0 Revives".into()),
-                    Some(r) => need.push(format!("mindestens {r} Revives")),
-                    None => {}
+                    Some(r) if r > 0 => need.push(format!("mindestens {r} Revives")),
+                    _ => {}
                 }
                 match c.stone.corrupted {
                     Some(true) => s += ", corrupted",
                     Some(false) => s += ", nicht corrupted",
                     None => {}
-                }
-            } else {
-                need.extend(c.rarity().map(|r| format!("mindestens {r} % Item Rarity")));
-                if c.level() == 5 {
-                    need.push("0 Revives".into());
                 }
             }
             if !need.is_empty() {
@@ -160,8 +144,8 @@ fn mod_list(ui: &mut egui::Ui, c: &Choice, mods: &[&'static Mod]) {
 }
 
 /// A picture with a name below, to pick what to look for.
-fn tile(ui: &mut egui::Ui, icons: &Icons, url: &str, name: &str, on: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(77.0, 70.0), Sense::click());
+fn tile(ui: &mut egui::Ui, icons: &Icons, url: &str, name: &str, on: bool, width: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 70.0), Sense::click());
     let fill = if on { pal().raised } else if resp.hovered() { pal().panel } else { pal().bg };
     let line = if on { Stroke::new(1.5_f32, pal().gold) } else { Stroke::new(1.0_f32, pal().border) };
     ui.painter().rect(rect.shrink(1.0), 6.0, fill, line, egui::StrokeKind::Inside);
@@ -195,16 +179,35 @@ fn stars(ui: &mut egui::Ui, level: u8) -> Option<u8> {
     picked
 }
 
-/// A big switch with a symbol.
-fn chip(ui: &mut egui::Ui, (symbol, tint): (&str, Color32), name: &str, on: bool) -> egui::Response {
-    let color = if on { pal().gold_bright } else { pal().text };
+/// A switch: what disturbs the build, and how the app knows.
+fn chip(ui: &mut egui::Ui, name: &str, why: &str, on: bool) -> egui::Response {
     let mut text = egui::text::LayoutJob::default();
     let part = |size: f32, color: Color32| egui::TextFormat { font_id: FontId::proportional(size), color, valign: Align::Center, ..Default::default() };
-    text.append(symbol, 0.0, part(19.0, tint));
-    text.append(name, 8.0, part(14.5, color));
+    if on {
+        text.append("✖", 0.0, part(13.0, BAD));
+    }
+    text.append(name, if on { 6.0 } else { 0.0 }, part(14.0, if on { pal().gold_bright } else { pal().text }));
+    if !why.is_empty() {
+        text.append(why, 8.0, part(11.5, pal().text_dim));
+    }
     let line = if on { Stroke::new(1.5_f32, pal().gold) } else { Stroke::new(1.0_f32, pal().border) };
-    let button = egui::Button::new(text).fill(if on { pal().raised } else { pal().bg }).stroke(line).corner_radius(6).min_size(egui::vec2(0.0, 32.0));
+    let button = egui::Button::new(text).fill(if on { pal().raised } else { pal().bg }).stroke(line).corner_radius(6).min_size(egui::vec2(0.0, 30.0));
     ui.add(button.wrap_mode(egui::TextWrapMode::Extend)).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// One half of the big switch between the two modes.
+fn mode_button(ui: &mut egui::Ui, symbol: &str, name: &str, hint: &str, on: bool, width: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 46.0), Sense::click());
+    let fill = if on { pal().raised } else if resp.hovered() { pal().panel } else { pal().bg };
+    let line = if on { Stroke::new(1.5_f32, pal().gold) } else { Stroke::new(1.0_f32, pal().border) };
+    let p = ui.painter();
+    p.rect(rect.shrink(1.0), 7.0, fill, line, egui::StrokeKind::Inside);
+    let (big, small) = if on { (pal().gold_bright, pal().text) } else { (pal().text, pal().text_dim) };
+    p.text(rect.left_center() + egui::vec2(26.0, 0.0), Align2::CENTER_CENTER, symbol, FontId::proportional(21.0), big);
+    let x = rect.left() + 48.0;
+    p.text(egui::pos2(x, rect.top() + 15.0), Align2::LEFT_CENTER, name, FontId::proportional(16.0), big);
+    p.text(egui::pos2(x, rect.top() + 32.0), Align2::LEFT_CENTER, hint, FontId::proportional(12.0), small);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A small label in a frame: one condition.
@@ -220,30 +223,31 @@ fn title(ui: &mut egui::Ui, text: &str) {
 impl App {
     pub(super) fn page_regex(&mut self, ui: &mut egui::Ui) {
         let mut c = self.draft.regex.clone();
-        ui.horizontal(|ui| {
-            ui.label(theme::gold_heading("Regex-Ersteller"));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                for (pro, name, hint) in [(true, "🔧 Pro", "Jeden Wert und jeden Mod selbst einstellen"), (false, "⭐ Einfach", "Sterne anklicken, fertig")] {
-                    if ui.selectable_label(c.pro == pro, RichText::new(name).size(15.0)).on_hover_text(hint).clicked() {
-                        c.pro = pro;
-                    }
-                }
-            });
-        });
+        ui.label(theme::gold_heading("Regex-Ersteller"));
         ui.label(theme::dim("Lässt in deiner Truhe die Waystones und Tablets leuchten, die sich lohnen. Für den englischen Spielclient."));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let width = (ui.available_width() - 8.0) / 2.0;
+            for (pro, symbol, name, hint) in [(false, "⭐", "Einfach", "Ziel aussuchen, Sterne anklicken, fertig"), (true, "🔧", "Pro", "Jeden Wert und jeden Mod selbst einstellen")] {
+                if mode_button(ui, symbol, name, hint, c.pro == pro, width).clicked() {
+                    c.pro = pro;
+                }
+            }
+        });
         ui.add_space(8.0);
 
         // ---- what
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-            if tile(ui, &self.icons, &DATA.waystones.icon, "Waystones", c.kind == Kind::Waystones).clicked() {
+            if tile(ui, &self.icons, &DATA.waystones.icon, "Waystones", c.kind == Kind::Waystones, 77.0).clicked() {
                 c.kind = Kind::Waystones;
             }
             for id in MECHANICS {
                 let Some(m) = DATA.tablets.mechanics.get(id) else { continue };
                 let on = c.kind == Kind::Tablets && c.mechanic == id;
                 let hint = if id == "allgemein" { "Tablets jeder Art, bewertet nach den Mods, die jedes haben kann".to_string() } else { format!("{} Tablets", m.label) };
-                if tile(ui, &self.icons, &m.icon, &m.label, on).on_hover_text(hint).clicked() {
+                if tile(ui, &self.icons, &m.icon, &m.label, on, 77.0).on_hover_text(hint).clicked() {
                     c.kind = Kind::Tablets;
                     c.mechanic = id.into();
                 }
@@ -255,32 +259,55 @@ impl App {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             match (c.pro, c.kind) {
-                (false, _) => how_good(ui, &mut c),
+                (false, _) => how_good(ui, &self.icons, &mut c),
                 (true, Kind::Waystones) => stone_values(ui, &mut c),
                 (true, Kind::Tablets) => tablet_values(ui, &mut c),
             }
         });
         ui.add_space(6.0);
 
-        // ---- what bothers
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-                ui.set_min_height(34.0);
-                title(ui, if c.kind == Kind::Waystones { "Was soll weg?" } else { "Dazunehmen:" });
-                match c.kind {
-                    Kind::Waystones => DATA.waystones.groups.iter().for_each(|g| group_chip(ui, &mut c, g)),
-                    Kind::Tablets => c.switches().iter().for_each(|s| switch_chip(ui, &mut c, s)),
-                }
-            });
-        });
+        // ---- what bothers, and the player's build
+        match c.kind {
+            Kind::Waystones => {
+                ui.columns(2, |cols| {
+                    let icons = &self.icons;
+                    side_card(&mut cols[0], |ui| {
+                        title(ui, "Was soll weg?");
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let width = ((ui.available_width() - 12.0) / 3.0).min(150.0);
+                            DATA.waystones.groups.iter().for_each(|g| group_tile(ui, icons, &mut c, g, width));
+                        });
+                    });
+                    side_card(&mut cols[1], |ui| self.regex_build(ui, &mut c));
+                });
+                self.regex_hints(ui, &mut c);
+            }
+            Kind::Tablets => {
+                theme::card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    title(ui, "Soll noch etwas dazu?");
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        c.switches().iter().for_each(|s| switch_tile(ui, &self.icons, &mut c, s));
+                    });
+                });
+            }
+        }
         ui.add_space(6.0);
 
-        self.regex_result(ui, &c);
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            match build(&c) {
+                Ok(b) => explain(ui, &c, &b),
+                Err(e) => {
+                    ui.label(RichText::new(e).color(pal().gold));
+                }
+            }
+        });
         ui.add_space(8.0);
         if c.kind == Kind::Waystones {
-            self.regex_build(ui, &mut c);
+            self.regex_more(ui, &mut c);
         }
         single_mods(ui, &mut c);
         sources(ui);
@@ -295,88 +322,104 @@ impl App {
         }
     }
 
-    /// "Mein Build": the import code of the build comparison, what it says about the character, and the switches.
+    /// "Mein Build": a picture of the character's main skill and the import code of the build comparison.
     fn regex_build(&mut self, ui: &mut egui::Ui, c: &mut Choice) {
-        let on = c.switches().iter().filter(|s| c.switches.contains(&c.switch_key(&s.id))).count();
         let page = &mut self.builds;
         page.load();
-        let name = page.my_build().map(|b| b.title());
-        let title = match (&name, on) {
-            (Some(n), 0) => format!("👤 Mein Build: {n}"),
-            (Some(n), on) => format!("👤 Mein Build: {n} ({on} Haken)"),
-            (None, 0) => "👤 Mein Build".to_string(),
-            (None, on) => format!("👤 Mein Build ({on} Haken)"),
-        };
-        egui::CollapsingHeader::new(RichText::new(title).color(pal().gold)).id_salt("regex_build").show(ui, |ui| {
-            ui.label(theme::dim("Sagt dir, welche Mods deinen Build stören. Auf poe.ninja deinen Charakter öffnen und den „Import Code for Path of Building“ kopieren."));
-            ui.horizontal(|ui| {
-                if ui.button(RichText::new("📋 Code einfügen").color(pal().gold_bright)).on_hover_text("Nimmt den Code aus der Zwischenablage").clicked() {
-                    if let Some(text) = win::read_clipboard_text() {
-                        page.set_mine(text.trim());
+        let build = page.my_build();
+        let skill = build.and_then(|b| b.main_skill()).unwrap_or_default().to_string();
+        let icon = skill_icon(&skill).or_else(|| skill_icon("Eviscerate")).unwrap_or_default();
+        let name = build.map(|b| b.title());
+        ui.horizontal(|ui| {
+            self.icons.show(ui, &icon, 64.0);
+            ui.add_space(4.0);
+            ui.vertical(|ui| {
+                match &name {
+                    Some(n) => {
+                        ui.label(RichText::new("👤 Mein Build").color(pal().gold).size(15.0));
+                        ui.label(RichText::new(n).color(pal().gold_bright).strong());
+                        ui.label(theme::dim(&skill).small());
+                    }
+                    None => {
+                        ui.label(RichText::new("👤 An meinen Build anpassen").color(pal().gold).size(15.0));
+                        ui.label(theme::dim("Die App erkennt, welche Mods deinen Build stören."));
                     }
                 }
-                if ui.button("poe.ninja öffnen").clicked() {
-                    win::open_url("https://poe.ninja/poe2/builds");
-                }
-                if page.has_mine() && ui.button("Code löschen").clicked() {
-                    page.set_mine("");
-                }
-            });
-            let found = match page.mine_result() {
-                Some(Ok(b)) => {
-                    let skill = b.main_skill().map_or(String::new(), |s| format!(" · {s}"));
-                    ui.label(RichText::new(format!("✔ Erkannt: {}{skill}", b.title())).color(GOOD));
-                    hints(b)
-                }
-                Some(Err(e)) if page.has_mine() => {
-                    ui.label(RichText::new(e).color(BAD));
-                    Vec::new()
-                }
-                _ => Vec::new(),
-            };
-            ui.add_space(6.0);
-
-            // what fits the build comes first
-            let (fits, rest): (Vec<_>, Vec<_>) = c.switches().iter().partition(|s| found.iter().any(|h| h.switch == s.id));
-            if !fits.is_empty() {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Vorschläge für deinen Build").color(pal().gold));
-                    let open = fits.iter().any(|s| !c.switches.contains(&c.switch_key(&s.id)));
-                    if open && ui.small_button("Alle anhaken").clicked() {
-                        c.switches.extend(fits.iter().map(|s| c.switch_key(&s.id)).collect::<Vec<_>>());
+                    let text = if name.is_some() { "📋 Neuer Code" } else { "📋 Code einfügen" };
+                    let tip = "So geht’s: Auf poe.ninja deinen Charakter öffnen, den „Import Code for Path of Building“ kopieren, dann hier klicken. Gilt auch für den Build-Vergleich.";
+                    if ui.button(RichText::new(text).color(pal().gold_bright)).on_hover_text(tip).clicked() {
+                        if let Some(text) = win::read_clipboard_text() {
+                            page.set_mine(text.trim());
+                        }
+                    }
+                    if ui.button("🌍 poe.ninja").on_hover_text("Öffnet die Builds auf poe.ninja").clicked() {
+                        win::open_url("https://poe.ninja/poe2/builds");
+                    }
+                    if page.has_mine() && ui.button("🗑").on_hover_text("Code löschen").clicked() {
+                        page.set_mine("");
+                        // the ticks came from this build
+                        let prefix = c.switch_key("");
+                        c.switches.retain(|k| !k.starts_with(&prefix));
                     }
                 });
-                for s in fits {
-                    let why = found.iter().find(|h| h.switch == s.id).map_or("", |h| h.why.as_str());
-                    switch(ui, c, s, why);
+                if let Some(Err(e)) = page.mine_result().filter(|_| page.has_mine()) {
+                    ui.label(RichText::new(e).color(BAD).small());
                 }
-                ui.add_space(6.0);
-                ui.label(RichText::new("Weitere").color(pal().text_dim));
-            }
-            let half = rest.len().div_ceil(2);
-            ui.columns(2, |cols| rest.into_iter().enumerate().for_each(|(i, s)| switch(&mut cols[i / half], c, s, "")));
-            ui.add_space(4.0);
-            ui.label(theme::dim("Jeder Haken blendet weitere Waystones aus. Cooldowns und Stillstehen kann die App nicht erkennen.").small());
+            });
         });
     }
 
-    fn regex_result(&mut self, ui: &mut egui::Ui, c: &Choice) {
+    /// What the build is sensitive to, as switches.
+    fn regex_hints(&mut self, ui: &mut egui::Ui, c: &mut Choice) {
+        let found = self.builds.my_build().map(hints).unwrap_or_default();
+        if found.is_empty() {
+            return;
+        }
+        ui.add_space(6.0);
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            title(ui, "Das stört deinen Build. Anklicken blendet es aus:");
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                for h in &found {
+                    if let Some(s) = c.switches().iter().find(|s| s.id == h.switch) {
+                        build_chip(ui, c, s, &h.why);
+                    }
+                }
+            });
+        });
+    }
+
+    /// The switches the app could not work out by itself.
+    fn regex_more(&mut self, ui: &mut egui::Ui, c: &mut Choice) {
+        let found = self.builds.my_build().map(hints).unwrap_or_default();
+        let rest: Vec<&Switch> = c.switches().iter().filter(|s| !found.iter().any(|h| h.switch == s.id)).collect();
+        let on = rest.iter().filter(|s| c.switches.contains(&c.switch_key(&s.id))).count();
+        let title = if on > 0 { format!("👤 Was meinen Build noch stört ({on})") } else { "👤 Was meinen Build noch stört".to_string() };
+        egui::CollapsingHeader::new(RichText::new(title).color(pal().gold)).id_salt("regex_build").show(ui, |ui| {
+            ui.label(theme::dim("Womit spielst du? Anklicken blendet die Mods aus, die dagegen wirken.").small());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                rest.into_iter().for_each(|s| build_chip(ui, c, s, ""));
+            });
+        });
+    }
+
+    /// Bar at the bottom of the window, always in sight: copy, and how much is left over.
+    pub(super) fn regex_bar(&mut self, ui: &mut egui::Ui) {
+        let c = &self.draft.regex;
         let page = &mut self.regex_page;
         if c.kind == Kind::Waystones && page.share.as_ref().map_or(true, |(of, _)| of != c) {
             page.share = Some((c.clone(), share(c)));
         }
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let b = match build(c) {
-                Ok(b) => b,
-                Err(e) => {
-                    ui.label(RichText::new(e).color(pal().gold));
-                    return;
-                }
-            };
+        let good = build(c).ok().map(|b| b.regex);
+        egui::TopBottomPanel::bottom("regex_bar").frame(egui::Frame::new().inner_margin(egui::Margin { top: 8, ..Default::default() })).show_inside(ui, |ui| {
             ui.horizontal(|ui| {
-                if big_button(ui, "📋  Gute finden", true).on_hover_text("Kopiert die Regex. Was im Spiel leuchtet, lohnt sich.").clicked() {
-                    ui.ctx().copy_text(b.regex.clone());
+                let button = ui.add_enabled_ui(good.is_some(), |ui| big_button(ui, "📋  Gute finden", true)).inner;
+                if button.on_hover_text("Kopiert die Regex. Was im Spiel leuchtet, lohnt sich.").clicked() {
+                    ui.ctx().copy_text(good.unwrap_or_default());
                     page.copied = Some((Copied::Good, Instant::now()));
                 }
                 if let Some((regex, part)) = bad(c) {
@@ -386,19 +429,24 @@ impl App {
                         page.copied = Some((Copied::Bad, Instant::now()));
                     }
                 }
-                if let Some((what, _)) = page.copied.filter(|(_, t)| t.elapsed() < Duration::from_secs(8)) {
-                    let (text, color) = if what == Copied::Good { ("✔ Kopiert", GOOD) } else { ("✔ Kopiert: was leuchtet, kann raus", pal().gold) };
-                    ui.label(RichText::new(text).color(color).strong());
-                    ui.ctx().request_repaint_after(Duration::from_secs(1));
+                match page.copied.filter(|(_, t)| t.elapsed() < Duration::from_secs(8)) {
+                    Some((what, _)) => {
+                        let (text, color) = if what == Copied::Good { ("✔ Kopiert", GOOD) } else { ("✔ Kopiert: was leuchtet, kann raus", pal().gold) };
+                        ui.label(RichText::new(text).color(color).strong());
+                        ui.ctx().request_repaint_after(Duration::from_secs(1));
+                    }
+                    None => {
+                        ui.add_space(6.0);
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.label(theme::dim("dann in der Truhe"));
+                        key_badge(ui, "Ctrl+F");
+                        key_badge(ui, "Ctrl+V");
+                    }
                 }
                 if let Some((_, share)) = page.share.as_ref().filter(|_| c.kind == Kind::Waystones) {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| gauge(ui, c, *share));
                 }
             });
-            ui.add_space(6.0);
-            steps(ui);
-            ui.add_space(6.0);
-            explain(ui, c, &b);
         });
     }
 }
@@ -406,22 +454,6 @@ impl App {
 fn big_button(ui: &mut egui::Ui, text: &str, main: bool) -> egui::Response {
     let (color, line) = if main { (pal().gold_bright, Stroke::new(1.5_f32, pal().gold)) } else { (pal().text, Stroke::new(1.0_f32, pal().border_bright)) };
     ui.add(egui::Button::new(RichText::new(text).color(color).size(16.0)).stroke(line).corner_radius(6).min_size(egui::vec2(0.0, 36.0)))
-}
-
-/// How the regex gets into the game, as a row of pictures.
-fn steps(ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 7.0;
-        let dim = |t: &str| theme::dim(t);
-        ui.label(dim("📋 Kopieren"));
-        arrow(ui, 12.0, pal().text_dim);
-        ui.label(dim("📦 Truhe öffnen"));
-        arrow(ui, 12.0, pal().text_dim);
-        key_badge(ui, "Ctrl+F");
-        key_badge(ui, "Ctrl+V");
-        arrow(ui, 12.0, pal().text_dim);
-        ui.label(dim("✨ Was leuchtet, passt"));
-    });
 }
 
 /// Ten boxes, filled by how many waystones are left over: an empty stash tab should be no surprise.
@@ -447,11 +479,27 @@ fn gauge(ui: &mut egui::Ui, c: &Choice, share: f64) {
     (label | boxes).on_hover_text(tip);
 }
 
-/// Simple mode: stars, and below them what they ask for.
-fn how_good(ui: &mut egui::Ui, c: &mut Choice) {
+/// Simple mode: what to look for, stars, and below them what they ask for.
+fn how_good(ui: &mut egui::Ui, icons: &Icons, c: &mut Choice) {
+    if c.kind == Kind::Waystones {
+        title(ui, "Was suchst du?");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for g in &DATA.waystones.goals {
+                let tip = |ui: &mut egui::Ui| {
+                    ui.set_max_width(420.0);
+                    reason(ui, &g.reason);
+                };
+                if tile(ui, icons, &g.icon, &g.label, c.goal == g.id, 112.0).on_hover_ui(tip).clicked() {
+                    c.goal = g.id.clone();
+                }
+            }
+        });
+        ui.add_space(4.0);
+    }
     ui.horizontal(|ui| {
         ui.set_min_height(34.0);
-        title(ui, if c.kind == Kind::Waystones { "Wie gut soll der Waystone sein?" } else { "Wie gut soll das Tablet sein?" });
+        title(ui, "Wie gut soll es sein?");
         ui.add_space(6.0);
         let level = c.level();
         if let Some(n) = stars(ui, level) {
@@ -488,44 +536,78 @@ fn how_good(ui: &mut egui::Ui, c: &mut Choice) {
                 ui.selectable_value(&mut c.min_tier, Some(t), name(t));
             }
         });
-        if let Some(r) = c.rarity() {
-            badge(ui, format!("💎 {r} %+ Item Rarity"));
+        for (i, v) in c.minimum().all().into_iter().enumerate().filter(|(_, v)| *v > 0) {
+            badge(ui, format!("{} {v} %+ {}", VALUE_SYMBOLS[i], VALUES[i].0));
         }
-        if c.level() == 5 {
+        if c.needs_no_revives() {
             badge(ui, "💔 0 Revives".into());
             ui.label(RichText::new("⚠ Ein Tod und die Map ist weg").color(BAD));
         }
     });
 }
 
+/// Two cards side by side, equally high.
+fn side_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.set_min_height(98.0);
+        ui.vertical(add);
+    });
+}
+
 /// "Was soll weg?": one group of waystone mods.
-fn group_chip(ui: &mut egui::Ui, c: &mut Choice, g: &Group) {
+fn group_tile(ui: &mut egui::Ui, icons: &Icons, c: &mut Choice, g: &Group, width: f32) {
     let on = *c.hide.of(&g.id);
     let tip = |ui: &mut egui::Ui| {
         ui.set_max_width(420.0);
+        ui.label(RichText::new(if on { "Wird ausgeblendet:" } else { "Anklicken blendet aus:" }).strong());
         for m in DATA.waystones.mods.iter().filter(|m| g.mods.contains(&m.id)) {
             ui.label(RichText::new(format!("✖ {}", m.de)).color(danger_name(m.danger).1));
         }
         reason(ui, &g.reason);
     };
-    if chip(ui, symbol(&g.id), &g.label, on).on_hover_ui(tip).clicked() {
+    let resp = tile(ui, icons, &g.icon, &g.label, on, width);
+    crossed(ui, &resp, on);
+    if resp.on_hover_ui(tip).clicked() {
         *c.hide.of(&g.id) = !on;
     }
 }
 
-fn switch_chip(ui: &mut egui::Ui, c: &mut Choice, s: &Switch) {
+/// A red cross in the corner: this is hidden.
+fn crossed(ui: &egui::Ui, tile: &egui::Response, on: bool) {
+    if on {
+        let c = tile.rect.right_top() + egui::vec2(-14.0, 14.0);
+        ui.painter().circle_filled(c, 9.0, BAD);
+        ui.painter().text(c, Align2::CENTER_CENTER, "✖", FontId::proportional(12.0), Color32::WHITE);
+    }
+}
+
+fn toggle_switch(c: &mut Choice, key: String) {
+    if !c.switches.remove(&key) {
+        c.switches.insert(key);
+    }
+}
+
+fn switch_tile(ui: &mut egui::Ui, icons: &Icons, c: &mut Choice, s: &Switch) {
     let key = c.switch_key(&s.id);
-    let on = c.switches.contains(&key);
     let tip = |ui: &mut egui::Ui| {
         ui.set_max_width(420.0);
         reason(ui, &s.reason);
     };
-    if chip(ui, symbol(&s.id), &s.label, on).on_hover_ui(tip).clicked() {
-        if on {
-            c.switches.remove(&key);
-        } else {
-            c.switches.insert(key);
-        }
+    if tile(ui, icons, &s.icon, &s.label, c.switches.contains(&key), 160.0).on_hover_ui(tip).clicked() {
+        toggle_switch(c, key);
+    }
+}
+
+fn build_chip(ui: &mut egui::Ui, c: &mut Choice, s: &Switch, why: &str) {
+    let key = c.switch_key(&s.id);
+    let tip = |ui: &mut egui::Ui| {
+        ui.set_max_width(420.0);
+        ui.label(&s.label);
+        reason(ui, &s.reason);
+    };
+    if chip(ui, &s.short, why, c.switches.contains(&key)).on_hover_ui(tip).clicked() {
+        toggle_switch(c, key);
     }
 }
 
@@ -609,28 +691,6 @@ fn tablet_values(ui: &mut egui::Ui, c: &mut Choice) {
         value_row(ui, "🔁 Uses", "Wie oft das Tablet noch benutzt werden kann", &mut c.tablet.uses, USES, |v| format!("ab {v}"));
     });
     ui.label(theme::dim("Unten anhaken, was du suchst, und den Mindestwert einstellen.").small());
-}
-
-/// One build switch, with the reason why it is suggested.
-fn switch(ui: &mut egui::Ui, c: &mut Choice, s: &Switch, why: &str) {
-    let key = c.switch_key(&s.id);
-    let mut on = c.switches.contains(&key);
-    ui.horizontal(|ui| {
-        let tip = |ui: &mut egui::Ui| {
-            ui.set_max_width(420.0);
-            reason(ui, &s.reason);
-        };
-        if ui.checkbox(&mut on, &s.label).on_hover_ui(tip).changed() {
-            if on {
-                c.switches.insert(key);
-            } else {
-                c.switches.remove(&key);
-            }
-        }
-        if !why.is_empty() {
-            ui.label(theme::dim(why).small());
-        }
-    });
 }
 
 /// The regex itself, and in one line each what lights up and what stays dark.

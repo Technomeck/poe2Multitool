@@ -30,6 +30,8 @@ pub struct Data {
 /// Skill names that tell something about a build.
 #[derive(Deserialize)]
 struct Gems {
+    /// picture by skill, without the address and ending
+    icons: HashMap<String, String>,
     curses: Vec<String>,
     elemental: Vec<String>,
     /// physical attacks without an element
@@ -49,6 +51,8 @@ pub struct Waystones {
     /// picture (address)
     pub icon: String,
     pub mods: Vec<Mod>,
+    /// what a waystone can be good at
+    pub goals: Vec<Goal>,
     /// what most players want to avoid, as one switch each (`Hide`)
     pub groups: Vec<Group>,
     /// what only some builds want to avoid
@@ -57,10 +61,22 @@ pub struct Waystones {
     other: Vec<String>,
 }
 
+/// "Was suchst du?": the values a waystone needs from level 3 on.
+#[derive(Deserialize)]
+pub struct Goal {
+    pub id: String,
+    pub label: String,
+    pub icon: String,
+    levels: [Gives; 3],
+    #[serde(flatten)]
+    pub reason: Reason,
+}
+
 #[derive(Deserialize)]
 pub struct Group {
     pub id: String,
     pub label: String,
+    pub icon: String,
     pub mods: Vec<String>,
     #[serde(flatten)]
     pub reason: Reason,
@@ -176,6 +192,11 @@ impl Gives {
 pub struct Switch {
     pub id: String,
     pub label: String,
+    /// a few words
+    #[serde(default)]
+    pub short: String,
+    #[serde(default)]
+    pub icon: String,
     /// waystones: mods to hide
     #[serde(default)]
     mods: Vec<String>,
@@ -443,6 +464,8 @@ pub enum Kind {
 pub struct Choice {
     pub kind: Kind,
     pub mechanic: String,
+    /// what the waystone should be good at (`Goal`)
+    pub goal: String,
     pub waystone_level: u8,
     pub tablet_level: u8,
     /// lowest waystone tier; None = what the level says
@@ -520,7 +543,7 @@ pub const USES: u32 = 10;
 
 impl Default for Choice {
     fn default() -> Self {
-        Self { kind: Kind::Waystones, mechanic: "abyss".into(), waystone_level: 3, tablet_level: 3, min_tier: None, switches: Default::default(), mods: Default::default(), hide: Hide::default(), pro: false, stone: Default::default(), tablet: Default::default() }
+        Self { kind: Kind::Waystones, mechanic: "abyss".into(), goal: "allround".into(), waystone_level: 3, tablet_level: 3, min_tier: None, switches: Default::default(), mods: Default::default(), hide: Hide::default(), pro: false, stone: Default::default(), tablet: Default::default() }
     }
 }
 
@@ -684,24 +707,27 @@ impl Choice {
         })
     }
 
-    /// Item Rarity a waystone needs at this level.
-    pub fn rarity(&self) -> Option<u8> {
-        match self.waystone_level {
-            0..=2 => None,
-            3 => Some(25),
-            4 => Some(30),
-            _ => Some(40),
+    /// What the values at the top of a waystone have to be at least.
+    pub fn minimum(&self) -> Gives {
+        if self.pro {
+            return self.stone.min;
         }
+        let goals = &DATA.waystones.goals;
+        let goal = goals.iter().find(|g| g.id == self.goal).unwrap_or(&goals[0]);
+        match self.waystone_level {
+            0..=2 => Gives::default(),
+            l => goal.levels[(l as usize - 3).min(2)],
+        }
+    }
+
+    pub fn needs_no_revives(&self) -> bool {
+        if self.pro { self.stone.revives == Some(0) } else { self.waystone_level >= 5 }
     }
 
     /// Conditions of a waystone besides the mods. `short`: as few characters as possible.
     fn conditions(&self, short: bool) -> Vec<String> {
-        let (tier, min, revives) = if self.pro {
-            (self.stone.tier, self.stone.min, self.stone.revives)
-        } else {
-            let min = Gives { rarity: self.rarity().unwrap_or(0) as u32, ..Default::default() };
-            (self.tier(), min, (self.waystone_level >= 5).then_some(0))
-        };
+        let min = self.minimum();
+        let (tier, revives) = if self.pro { (self.stone.tier, self.stone.revives) } else { (self.tier(), self.needs_no_revives().then_some(0)) };
         let mut out = Vec::new();
         match tier.min(MAX_TIER) {
             0 | 1 => {}
@@ -814,11 +840,10 @@ pub fn bad(c: &Choice) -> Option<(String, f64)> {
 /// How many of 100 random waystones with 6 mods (and a high enough tier) the choice leaves over.
 /// All mods are equally common, three are prefixes and three suffixes.
 pub fn share(c: &Choice) -> f64 {
-    let (min, revives) = if c.pro { (c.stone.min, c.stone.revives) } else { (Gives { rarity: c.rarity().unwrap_or(0) as u32, ..Default::default() }, None) };
-    if revives.is_some_and(|r| r > 0) {
+    if c.pro && c.stone.revives.is_some_and(|r| r > 0) {
         return 0.0;
     }
-    allowed(c, min.all())
+    allowed(c, c.minimum().all())
 }
 
 /// The same for these minimums and the hidden mods only.
@@ -844,6 +869,11 @@ fn allowed(c: &Choice, min: [u32; 5]) -> f64 {
 }
 
 // ------------------------------------------------------------------ build
+
+/// Picture of the build's main skill.
+pub fn skill_icon(name: &str) -> Option<String> {
+    DATA.gems.icons.get(name).map(|p| format!("https://repoe-fork.github.io/poe2/Art/2DArt/SkillIcons/{p}.webp"))
+}
 
 /// A switch that fits the player's build.
 pub struct Hint {
@@ -1093,7 +1123,7 @@ mod tests {
                     // the stricter level hides at least the same
                     Kind::Waystones => {
                         assert!(ids.iter().all(|i| strict.contains(i)), "level {level}: {ids:?} / {strict:?}");
-                        assert!(c.tier() <= s.tier() && c.rarity() <= s.rarity());
+                        assert!(c.tier() <= s.tier() && c.minimum().all().iter().zip(s.minimum().all()).all(|(a, b)| *a <= b));
                     }
                     // the stricter level looks for nothing else
                     Kind::Tablets => assert!(level == 1 || strict.iter().all(|i| ids.contains(i)), "level {level}: {ids:?} / {strict:?}"),
@@ -1135,6 +1165,7 @@ mod tests {
         let mechanics: Vec<&String> = DATA.tablets.mechanics.keys().collect();
         let mut c = if rng.below(2) == 0 { waystone(1) } else { tablet(rng.pick(&mechanics), 1) };
         c.min_tier = [None, Some(1 + rng.below(16) as u8)][rng.below(2)];
+        c.goal = rng.pick(&DATA.waystones.goals).id.clone();
         c.switches = c.switches().iter().filter(|_| rng.below(4) == 0).map(|s| c.switch_key(&s.id)).collect();
         c.hide = hide(rng.below(8));
         let some = 1 + rng.below(12);
@@ -1166,11 +1197,12 @@ mod tests {
             Kind::Waystones => {
                 t += &format!("Waystone (Tier {})\nRarity: Rare\nMonster Level: 79\n", 1 + rng.below(16));
                 t += &format!("Revives Available: {}\n", 6usize.saturating_sub(mods.len()).min(5));
-                let rarity = rng.below(130);
-                if rarity > 0 {
-                    t += &format!("Item Rarity: +{rarity}%\n");
+                for (name, ..) in VALUES {
+                    let v = rng.below(130);
+                    if v > 0 {
+                        t += &format!("{name}: +{v}%\n");
+                    }
                 }
-                t += &format!("Monster Rarity: +{}%\nWaystone Drop Chance: +{}%\n", rng.below(130), rng.below(130));
             }
             Kind::Tablets => t += &format!("{}\nRarity: Rare\nAdds Abysses to a Map\n10 uses remaining\n", c.mechanic().unwrap().base),
         }
@@ -1189,7 +1221,7 @@ mod tests {
         match c.kind {
             Kind::Waystones => {
                 number(text, "Waystone (Tier").unwrap() >= c.tier() as u32
-                    && number(text, "Item Rarity").unwrap_or(0) >= c.rarity().unwrap_or(0) as u32
+                    && VALUES.iter().zip(c.minimum().all()).all(|((name, ..), min)| number(text, &format!("{name}:")).unwrap_or(0) >= min)
                     && (c.waystone_level < 5 || number(text, "Revives") == Some(0))
                     && !b.mods.iter().any(has)
             }
@@ -1225,7 +1257,7 @@ mod tests {
     fn conditions_of_waystones() {
         for min in 1..=16u8 {
             for level in LEVELS {
-                let Ok(b) = build(&Choice { min_tier: Some(min), ..waystone(level) }) else { continue };
+                let Ok(b) = build(&Choice { min_tier: Some(min), goal: "rarity".into(), ..waystone(level) }) else { continue };
                 let s = Search::new(&b.regex);
                 for tier in 1..=16 {
                     for rarity in [0, 5, 24, 25, 39, 40, 99, 100, 115, 250] {
@@ -1420,6 +1452,23 @@ mod tests {
         }
         // only the annoying ones: 16*15*14 of 18*17*16 sets of suffixes have none of the two
         assert!((bad(&waystone(5)).unwrap().1 - 100.0 * (1.0 - 3360.0 / 4896.0)).abs() < 0.01);
+    }
+
+    /// Every goal leaves over about the same at each level, and never nothing.
+    #[test]
+    fn goals_are_equally_strict() {
+        for g in &DATA.waystones.goals {
+            assert!(!g.reason.why.is_empty() && !g.reason.sources.is_empty());
+            let s = LEVELS.map(|l| share(&Choice { goal: g.id.clone(), ..waystone(l) })).collect::<Vec<_>>();
+            println!("{} {s:.0?}", g.id);
+            assert!((35.0..52.0).contains(&s[2]) && (22.0..36.0).contains(&s[3]) && (12.0..22.0).contains(&s[4]), "{} {s:?}", g.id);
+            // all levels together still fit with everything hidden
+            let mut c = Choice { goal: g.id.clone(), ..waystone(5) };
+            c.hide = hide(7);
+            assert!(build(&c).unwrap().dropped.is_empty());
+        }
+        // an unknown goal from another version
+        assert_eq!(Choice { goal: "?".into(), ..waystone(5) }.minimum(), waystone(5).minimum());
     }
 
     #[test]
