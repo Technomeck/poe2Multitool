@@ -723,8 +723,10 @@ impl App {
         }
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().inner_margin(egui::Margin::same(18)))
+            // the scroll bar stands in the right margin instead of on top of the page
+            .frame(egui::Frame::new().inner_margin(egui::Margin { right: 4, ..egui::Margin::same(18) }))
             .show_inside(ui, |ui| {
+                ui.spacing_mut().scroll.floating_allocated_width = 14.0;
                 if self.page == Page::Regex {
                     self.regex_bar(ui);
                 }

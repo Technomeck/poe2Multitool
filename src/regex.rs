@@ -837,35 +837,82 @@ pub fn bad(c: &Choice) -> Option<(String, f64)> {
     (c.kind == Kind::Waystones && !list.is_empty()).then(|| (format!("\"{list}\""), 100.0 - allowed(c, [0; 5])))
 }
 
-/// How many of 100 random waystones with 6 mods (and a high enough tier) the choice leaves over.
-/// All mods are equally common, three are prefixes and three suffixes.
+/// Mods a full waystone has: every one from the second on costs a revive, with 6 none is left.
+pub fn full(c: &Choice) -> usize {
+    6 - c.stone.revives.filter(|_| c.pro).unwrap_or(0).min(5) as usize
+}
+
+/// How many of 100 random full waystones with a high enough tier the choice leaves over. All mods are
+/// equally common; at most three are prefixes and three suffixes.
 pub fn share(c: &Choice) -> f64 {
-    if c.pro && c.stone.revives.is_some_and(|r| r > 0) {
-        return 0.0;
-    }
     allowed(c, c.minimum().all())
 }
 
-/// The same for these minimums and the hidden mods only.
-fn allowed(c: &Choice, min: [u32; 5]) -> f64 {
-    // what every allowed set of three gives, and how many sets there are
-    let sets = |prefix: bool| {
-        let all: Vec<&Mod> = DATA.waystones.mods.iter().filter(|m| m.prefix == prefix).collect();
-        let n = all.len();
-        let allowed: Vec<[u32; 5]> = all.iter().filter(|m| !c.is_active(m)).map(|m| m.gives.all()).collect();
-        let mut out: Vec<[u32; 5]> = Vec::new();
-        for i in 0..allowed.len() {
-            for j in 0..i {
-                for k in 0..j {
-                    out.push(std::array::from_fn(|v| allowed[i][v] + allowed[j][v] + allowed[k][v]));
-                }
+/// What `n` of the mods give together, for every set without a hidden one; and how many sets there are.
+fn sets(c: &Choice, prefix: bool, n: usize) -> (Vec<[u32; 5]>, f64) {
+    let all: Vec<&Mod> = DATA.waystones.mods.iter().filter(|m| m.prefix == prefix).collect();
+    let allowed: Vec<[u32; 5]> = all.iter().filter(|m| !c.is_active(m)).map(|m| m.gives.all()).collect();
+    let mut out = vec![([0u32; 5], 0)];
+    for _ in 0..n {
+        out = out.iter().flat_map(|(sum, from)| (*from..allowed.len()).map(|i| (std::array::from_fn(|v| sum[v] + allowed[i][v]), i + 1))).collect();
+    }
+    let count = (0..n).fold(1.0, |k, i| k * (all.len() - i) as f64 / (i + 1) as f64);
+    (out.into_iter().map(|(sum, _)| sum).collect(), count)
+}
+
+/// Every waystone with as many mods as possible: calls `f` with its values, returns how many there are
+/// including those with hidden mods.
+fn every_stone(c: &Choice, mut f: impl FnMut([u32; 5])) -> f64 {
+    let n = full(c);
+    let mut total = 0.0;
+    for p in n.saturating_sub(3)..=n.min(3) {
+        let ((pre, pre_all), (suf, suf_all)) = (sets(c, true, p), sets(c, false, n - p));
+        total += pre_all * suf_all;
+        for a in &pre {
+            for b in &suf {
+                f(std::array::from_fn(|v| a[v] + b[v]));
             }
         }
-        (out, (n * (n - 1) * (n - 2) / 6) as f64)
-    };
-    let ((pre, pre_all), (suf, suf_all)) = (sets(true), sets(false));
-    let hits: usize = pre.iter().map(|p| suf.iter().filter(|s| (0..5).all(|v| p[v] + s[v] >= min[v])).count()).sum();
-    100.0 * hits as f64 / (pre_all * suf_all)
+    }
+    total
+}
+
+/// The same as `share` for these minimums and the hidden mods only.
+fn allowed(c: &Choice, min: [u32; 5]) -> f64 {
+    let mut hits = 0usize;
+    let total = every_stone(c, |v| hits += (0..5).all(|i| v[i] >= min[i]) as usize);
+    100.0 * hits as f64 / total
+}
+
+/// How high each minimum can go so that at least one waystone is left, with the others as they are.
+pub fn limits(c: &Choice) -> [u32; 5] {
+    let min = c.minimum().all();
+    let mut best = [0; 5];
+    every_stone(c, |v| {
+        let mut missed = (0..5).filter(|i| v[*i] < min[*i]);
+        match (missed.next(), missed.next()) {
+            (None, _) => (0..5).for_each(|i| best[i] = best[i].max(v[i])),
+            // only this one stands in the way
+            (Some(i), None) => best[i] = best[i].max(v[i]),
+            _ => {}
+        }
+    });
+    best
+}
+
+/// Lowers minimums that no waystone can reach together any more, e.g. after hiding more mods.
+pub fn make_possible(c: &mut Choice) {
+    if !c.pro || c.kind != Kind::Waystones {
+        return;
+    }
+    let mut stones = Vec::new();
+    every_stone(c, |v| stones.push(v));
+    for i in 0..5 {
+        let most = stones.iter().map(|v| v[i]).max().unwrap_or(0);
+        let min = c.stone.min.all()[i].min(most);
+        c.stone.min.set(i, min);
+        stones.retain(|v| v[i] >= min);
+    }
 }
 
 // ------------------------------------------------------------------ build
@@ -1452,6 +1499,39 @@ mod tests {
         }
         // only the annoying ones: 16*15*14 of 18*17*16 sets of suffixes have none of the two
         assert!((bad(&waystone(5)).unwrap().1 - 100.0 * (1.0 - 3360.0 / 4896.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn sliders_end_where_something_is_left() {
+        let mut rng = Rng(21);
+        for round in 0..40 {
+            let mut c = Choice { pro: true, ..waystone(3) };
+            c.hide = hide(rng.below(8));
+            c.stone.revives = [None, Some(0), Some(1), Some(2), Some(4)][round % 5];
+            for (i, (_, max, _)) in VALUES.iter().enumerate() {
+                if rng.below(3) == 0 {
+                    c.stone.min.set(i, rng.below(*max as usize) as u32);
+                }
+            }
+            make_possible(&mut c);
+            assert!(share(&c) > 0.0, "{:?}", c.stone);
+            let before = c.clone();
+            make_possible(&mut c);
+            assert_eq!(c, before, "possible choices stay as they are");
+            // all the way to the right something is left, one more and nothing is
+            for (i, most) in limits(&c).into_iter().enumerate() {
+                assert!(most >= c.stone.min.all()[i]);
+                let mut far = c.clone();
+                far.stone.min.set(i, most);
+                assert!(share(&far) > 0.0);
+                far.stone.min.set(i, most + 1);
+                assert_eq!(share(&far), 0.0);
+            }
+        }
+        // six mods: nothing set, nothing hidden
+        let mut c = Choice { pro: true, ..waystone(3) };
+        c.hide = hide(0);
+        assert_eq!(limits(&c), [87, 51, 103, 86, 130]);
     }
 
     /// Every goal leaves over about the same at each level, and never nothing.
