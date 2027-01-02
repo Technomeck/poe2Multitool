@@ -427,7 +427,7 @@ impl App {
         let page = &mut self.regex_page;
         let share = (c.kind == Kind::Waystones).then(|| page.stones(c).0);
         let good = build(c).ok().map(|b| b.regex);
-        egui::TopBottomPanel::bottom("regex_bar").frame(egui::Frame::new().inner_margin(egui::Margin { top: 8, right: 14, ..Default::default() })).show_inside(ui, |ui| {
+        egui::TopBottomPanel::bottom("regex_bar").frame(egui::Frame::new().inner_margin(egui::Margin { top: 8, right: theme::SCROLL_BAR as i8, ..Default::default() })).show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 let roomy = ui.available_width() > 800.0;
                 let button = ui.add_enabled_ui(good.is_some(), |ui| big_button(ui, "📋  Gute finden", true)).inner;

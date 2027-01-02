@@ -726,11 +726,10 @@ impl App {
             // the scroll bar stands in the right margin instead of on top of the page
             .frame(egui::Frame::new().inner_margin(egui::Margin { right: 4, ..egui::Margin::same(18) }))
             .show_inside(ui, |ui| {
-                ui.spacing_mut().scroll.floating_allocated_width = 14.0;
                 if self.page == Page::Regex {
                     self.regex_bar(ui);
                 }
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.page {
+                page_scroll(ui, |ui| match self.page {
                     Page::Overview => self.page_overview(ui),
                     Page::Price => self.page_price(ui),
                     Page::Economy => self.page_economy(ui),
@@ -1066,8 +1065,8 @@ impl App {
 
     fn ui_overlay(&mut self, ui: &mut egui::Ui, view: View) {
         self.title_bar(ui, view.title(), true);
-        egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match view {
+        egui::Frame::new().inner_margin(egui::Margin { right: 0, ..egui::Margin::same(12) }).show(ui, |ui| {
+            page_scroll(ui, |ui| match view {
                 View::PriceCheck => self.body_price(ui),
                 View::Ritual => self.body_ritual(ui),
                 View::Runes => self.body_runes(ui),
@@ -2829,6 +2828,17 @@ fn page_header(ui: &mut egui::Ui, title: &str, hotkey: &str, text: &str) {
         if !hotkey.is_empty() {
             key_badge(ui, hotkey);
         }
+/// Scrolls a whole page; its bar stands in the right margin (`SCROLL_BAR`) instead of on top of the content.
+fn page_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let inner = std::mem::take(&mut ui.spacing_mut().scroll.floating_allocated_width);
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        // always the same width, so nothing moves when the bar appears
+        ui.set_max_width(ui.available_width() - theme::SCROLL_BAR);
+        ui.spacing_mut().scroll.floating_allocated_width = inner;
+        add(ui);
+    });
+}
+
     });
     ui.label(theme::dim(text));
     ui.add_space(10.0);
